@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101c1a">
+<title>AI vs. Campus Explorers</title>
+<link rel="stylesheet" href="campus-game.css">
+<script src="campus-game.js" defer></script>
+</head>
+<body>
+<main id="app" class="app">
+  <section id="start" aria-labelledby="title">
+    <div class="hero" id="hero">
+      <div class="hero-inner">
+        <p class="eyebrow">NITECH CAMPUS GAME</p>
+        <h1 id="title" tabindex="-1"><span>AI vs.</span><br>Campus<br>Explorers<span class="title-dot">.</span></h1>
+        <p class="tagline">写真を手がかりに、キャンパスを探せ。</p>
+      </div>
+    </div>
+    <div class="panel rules" tabindex="0" aria-label="遊び方">
+      <h2>遊び方</h2>
+      <ol>
+        <li>AIで変換された写真を見て、撮影場所を探します。</li>
+        <li>ヒントが増えると、別の変換画像を左右に切り替えられます。手動でも更新できます。</li>
+        <li>場所が分かったら、元の写真と同じ位置・向きを狙って撮影します。</li>
+        <li>制限時間は5分です。撮影位置・角度・残り時間で採点し、ヒントが増えるたびに3点引かれます。</li>
+      </ol>
+    </div>
+    <div class="actions">
+      <button class="primary" id="play">START <span aria-hidden="true">→</span></button>
+      <button class="secondary" id="demo">デモで遊ぶ</button>
+    </div>
+    <p class="notice" id="start-status" role="status"></p>
+  </section>
+
+  <section id="game" aria-labelledby="game-title" hidden>
+    <header class="bar"><h2 id="game-title" tabindex="-1">場所を探す</h2><div class="clock"><span>残り</span> <strong data-clock>05:00</strong></div></header>
+    <p class="mode" data-mode hidden>デモプレイ</p>
+    <div class="hint-status"><span id="hint-position"></span><span id="hint-countdown"></span></div>
+    <div class="carousel">
+      <button class="icon arrow" id="hint-prev" aria-label="前のヒント">‹</button>
+      <button class="photo clue" id="clue" aria-label="クイズ画像を拡大"><img alt="クイズ画像"></button>
+      <button class="icon arrow" id="hint-next" aria-label="次のヒント">›</button>
+    </div>
+    <div class="dots" id="dots" aria-hidden="true"></div>
+    <div class="actions">
+      <button class="secondary" id="unlock">ヒント更新 <span>−3点</span></button>
+      <button class="primary" id="answer">撮影して回答 <span aria-hidden="true">→</span></button>
+    </div>
+    <p class="notice" id="hint-notice" role="status"></p>
+  </section>
+
+  <section id="camera" aria-labelledby="camera-title" hidden>
+    <h2 id="camera-title" class="visually-hidden" tabindex="-1">撮影</h2>
+    <div class="viewfinder">
+      <video id="video" playsinline muted autoplay></video>
+      <div id="demo-camera" hidden></div>
+      <div class="camera-top">
+        <button class="photo thumb" id="back-to-clue" aria-label="クイズ画面に戻る"><img alt="クイズ画像"><span>‹ クイズに戻る</span></button>
+        <div class="clock"><span>残り</span> <strong data-clock>05:00</strong></div>
+      </div>
+      <div class="reticle" aria-hidden="true"></div>
+      <div class="camera-bottom">
+        <p id="camera-status" role="status"></p>
+        <p id="sensor-status"></p>
+        <button id="retry-camera" class="secondary" hidden>カメラを再試行</button>
+        <button id="shutter" class="shutter" aria-label="撮影する" disabled></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare" aria-labelledby="compare-title" hidden>
+    <header class="bar"><h2 id="compare-title" tabindex="-1">写真を比較</h2><div class="clock"><span>残り</span> <strong data-clock>05:00</strong></div></header>
+    <p class="mode" data-mode hidden>デモプレイ</p>
+    <p class="section-note" id="compare-note">画像をタップすると拡大できます。</p>
+    <div class="pair">
+      <figure><figcaption>クイズ画像</figcaption><button class="photo" id="compare-clue" aria-label="クイズ画像を拡大"><img alt="クイズ画像"></button></figure>
+      <figure><figcaption>撮影画像</figcaption><button class="photo" id="compare-shot" aria-label="撮影画像を拡大"><img alt="撮影画像"></button></figure>
+    </div>
+    <div class="actions">
+      <button class="secondary" id="retake">撮影し直す</button>
+      <button class="primary" id="submit">これでOK <span aria-hidden="true">→</span></button>
+    </div>
+    <p class="notice" id="compare-status" role="status"></p>
+  </section>
+
+  <section id="result" aria-labelledby="result-title" hidden>
+    <header class="bar"><h2 id="result-title" tabindex="-1">採点結果</h2><button class="icon" id="home-icon" aria-label="スタートに戻る">×</button></header>
+    <p class="mode" data-mode hidden>デモプレイ</p>
+    <div class="panel score" tabindex="0" aria-label="採点の内訳">
+      <div class="score-head"><h3>スコア</h3><p><strong id="points">0</strong> / 100 点</p></div>
+      <p id="result-notice" class="section-note"></p>
+      <dl id="metrics"></dl>
+    </div>
+    <h3 class="result-heading">写真を見比べる</h3>
+    <div class="pair result-pair">
+      <figure>
+        <figcaption id="reveal-label">元画像</figcaption>
+        <button class="photo" id="reveal" aria-label="答え合わせの画像を拡大"><img alt="答え合わせの画像"></button>
+        <div class="gallery-nav"><button class="icon" id="reveal-prev" aria-label="前の画像">‹</button><span id="reveal-position"></span><button class="icon" id="reveal-next" aria-label="次の画像">›</button></div>
+      </figure>
+      <figure><figcaption>撮影画像</figcaption><button class="photo" id="result-shot" aria-label="撮影画像を拡大"><img alt="撮影画像"></button><p class="no-photo" id="no-photo" hidden>撮影なし</p></figure>
+    </div>
+    <div class="panel place" tabindex="0" aria-label="場所情報">
+      <h3>場所情報</h3>
+      <p id="place-name"></p>
+      <p id="place-description"></p>
+    </div>
+    <div class="actions"><button class="primary" id="home">スタートへ戻る</button></div>
+  </section>
+</main>
+
+<dialog id="viewer" aria-labelledby="viewer-title">
+  <div class="viewer-top"><h2 id="viewer-title">画像プレビュー</h2><button class="icon" id="close-viewer" aria-label="閉じる" autofocus>×</button></div>
+  <div id="zoom-surface"><img id="zoom-image" alt=""></div>
+  <div class="zoom-controls"><button class="icon" id="zoom-out" aria-label="縮小">−</button><button class="secondary" id="zoom-reset" aria-label="倍率を戻す">100%</button><button class="icon" id="zoom-in" aria-label="拡大">+</button></div>
+</dialog>
+</body>
+</html>
