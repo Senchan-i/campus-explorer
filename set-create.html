@@ -2,189 +2,90 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
-
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>セットを生成</title>
-
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
   <style>
-
-    body {
-      margin: 0;
-      font-family: sans-serif;
-      background: #f5f5f5;
-    }
-
-    header {
-      background: #222;
-      color: white;
-      padding: 20px;
-      text-align: center;
-    }
-
-    main {
-      max-width: 900px;
-      margin: 30px auto;
-      padding: 0 20px;
-    }
-
-    .card {
-      background: white;
-      padding: 20px;
-      margin-bottom: 20px;
-      border-radius: 12px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    }
-
-    button,
-    select {
-      padding: 10px 15px;
-      font-size: 15px;
-      border-radius: 8px;
-    }
-
-    button {
-      border: none;
-      cursor: pointer;
-    }
-
-    .back {
-      background: #ddd;
-      margin-bottom: 20px;
-    }
-
-    .generate {
-      background: #222;
-      color: white;
-      margin-top: 15px;
-    }
-
-    .save {
-      background: #333;
-      color: white;
-      margin-top: 15px;
-    }
-
-    .problem-select {
-      width: 100%;
-    }
-
-    .problem-preview {
-      margin-top: 15px;
-    }
-
-    .problem-preview img {
-      width: 250px;
-      max-width: 100%;
-      border-radius: 8px;
-    }
-
-    .slot {
-      border-top: 1px solid #ddd;
-      padding: 15px 0;
-    }
-
-    .slot-title {
-      font-weight: bold;
-      font-size: 18px;
-      margin-bottom: 8px;
-    }
-
-    .difficulty {
-      font-weight: bold;
-    }
-
-    .change {
-      color: #444;
-    }
-
-    .no-change {
-      color: #666;
-    }
-
-    #message {
-      margin-top: 15px;
-      font-weight: bold;
-    }
-
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: sans-serif; background: #f5f5f5; color: #222; }
+    header { background: #222; color: white; padding: 18px; text-align: center; }
+    main { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+    a { color: #234b77; }
+    nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    nav { margin-bottom: 20px; gap: 20px; }
+    section { background: white; padding: clamp(14px, 3vw, 24px); margin: 16px 0; border-radius: 12px; }
+    h2 { margin-top: 0; }
+    button { font: inherit; padding: 9px 13px; border: 1px solid #bbb; border-radius: 7px; background: white; color: #222; cursor: pointer; }
+    button:disabled { opacity: .48; cursor: default; }
+    .primary { background: #222; color: white; border-color: #222; }
+    .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr)); gap: 10px; margin: 14px 0; }
+    .photo { text-align: left; overflow-wrap: anywhere; }
+    .photo[aria-pressed="true"] { background: #e8f1ff; outline: 2px solid #234b77; }
+    .photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; display: block; background: #eee; margin-bottom: 6px; }
+    small { display: block; color: #555; }
+    #original { width: 240px; max-width: 100%; border-radius: 7px; }
+    textarea { display: block; width: 100%; font: inherit; padding: 8px; margin: 6px 0 12px; }
+    summary { cursor: pointer; }
+    .slot { border-top: 1px solid #ccc; padding: 14px 0; }
+    .slot h3 { margin: 0 0 4px; overflow-wrap: anywhere; }
+    .slot img { width: min(100%, 225px); display: block; margin: 8px 0; border-radius: 7px; }
+    .slot label { display: block; margin: 10px 0; }
+    .slot input { display: block; margin: 5px 0; max-width: 100%; }
+    .save-panel { position: sticky; bottom: 0; padding: 8px 0; background: white; border-top: 1px solid #ddd; }
+    .save-panel p { margin: 5px 0 0; }
+    #saveStatus { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #saveStatus:empty { display: none; }
+    #zoom { max-width: 94vw; max-height: 94vh; border: 0; border-radius: 8px; }
+    #zoom img { display: block; max-width: 86vw; max-height: 78vh; object-fit: contain; }
+    #zoom button { margin-bottom: 8px; }
+    [hidden] { display: none !important; }
   </style>
 </head>
-
 <body>
-
-<header>
-  <h1>セットを生成</h1>
-</header>
-
+<header><h1>セットを生成</h1></header>
 <main>
-
-  <button
-    class="back"
-    onclick="location.href='admin.html'">
-    ← 管理者メインへ戻る
-  </button>
-
-
-  <div class="card">
-
-    <h2>① 元写真を選択</h2>
-
-    <select
-      id="problemSelect"
-      class="problem-select">
-
-      <option value="">
-        読み込み中...
-      </option>
-
-    </select>
-
-    <div
-      id="problemPreview"
-      class="problem-preview">
+  <nav><a href="admin.html">← 管理者メインへ戻る</a><a href="set-list.html">セット一覧へ</a></nav>
+  <p id="loadStatus" role="status">読み込み中…</p>
+  <section id="sourceCard" hidden>
+    <h2>元写真を選択</h2>
+    <div id="photos" class="photos" aria-label="登録済みの元写真"></div>
+    <p id="selection"></p>
+    <a id="downloadOriginal" target="_blank" rel="noopener" hidden>
+      <img id="original" alt="選択中の元写真">
+      <span>元写真を別タブで開く</span>
+    </a>
+    <div class="actions" style="margin-top:12px">
+      <button id="generate" class="primary">12枚の予定を作る</button>
     </div>
+  </section>
 
-  </div>
-
-
-  <div class="card">
-
-    <h2>② 12枚の出題予定を作成</h2>
-
-    <p>
-      内容変化：難易度5～1を各2枚
-      <br>
-      内容非変化：2枚
-    </p>
-
-    <button
-      class="generate"
-      onclick="generateSet()">
-      12枚の予定を作る
-    </button>
-
+  <section id="editor" hidden>
+    <h2>出題画像</h2>
+    <p id="progress" role="status"></p>
+    <p>同じ元写真と各枠のプロンプトをAIに渡して変換用の指示文を作り、生成した画像を対応する枠に追加してください。上へ・下へで、場所がわかりにくい画像から順に並べます。</p>
+    <details>
+      <summary>共通プロンプトを変更</summary>
+      <p>班の共通プロンプトを使う場合は、各本文の「今回の変換」欄を <code>{今回の変換}</code> に置き換えて貼り付けてください。設定はこのブラウザに保存されます。</p>
+      <label for="changeTemplate">内容変化用</label>
+      <textarea id="changeTemplate" rows="7" spellcheck="false"></textarea>
+      <label for="noChangeTemplate">内容非変化用</label>
+      <textarea id="noChangeTemplate" rows="6" spellcheck="false"></textarea>
+    </details>
     <div id="slots"></div>
-
-    <button
-      id="saveButton"
-      class="save"
-      style="display:none;"
-      onclick="saveSet()">
-      このセットを保存
-    </button>
-
-    <div id="message"></div>
-
-  </div>
-
+    <div class="save-panel">
+      <div class="actions">
+        <button id="saveDraft">下書きを保存</button>
+        <button id="publish" class="primary">完成セットとして登録</button>
+      </div>
+      <p id="saveStatus" role="status"></p>
+    </div>
+  </section>
 </main>
-
-
+<dialog id="zoom">
+  <form method="dialog"><button>閉じる</button></form>
+  <img alt="">
+</dialog>
 <script>
-
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
 
@@ -194,422 +95,460 @@ const supabaseClient =
     SUPABASE_PUBLISHABLE_KEY
   );
 
+const bucket = supabaseClient.storage.from("problem-images");
+const draftParameter = new URLSearchParams(location.search).get("set");
+const templateMarker = "{今回の変換}";
+const templateStorageKey = "campus-explorer-common-prompts";
+const defaults = {
+  change: `大学の探索ゲーム用に、添付の元写真をもとに画像編集AIへ渡す指示文を1本作成してください。
+指定テーマに沿って、建物や周囲の素材、質感、色、細部の形を変換します。撮影方向、画角、主要な物の位置関係を維持し、元の場所を推理できる手掛かりを残してください。場所名、建物名、番号など、答えが直接わかる文字は読み取れないようにしてください。
+難易度1は元の外観や特徴がわかりやすい軽い変換、2は部分的な変換、3は主要な素材や色を変える中程度の変換、4は細部の形や質感も大きく変える変換、5は全体を大きく変えつつ構図や特徴的な位置関係を手掛かりとして残す変換です。
+出力は画像編集AIに渡す指示文だけにしてください。
+
+${templateMarker}`,
+  no_change: `大学の探索ゲーム用に、添付の元写真をもとに画像編集AIへ渡す指示文を1本作成してください。
+撮影方向、画角、構図、物の形・配置・数を維持したまま、指定テーマに沿って色調、明暗、コントラストなどの見え方を調整します。物の追加・削除・移動は行わず、新しい文字も加えないでください。
+出力は画像編集AIに渡す指示文だけにしてください。
+
+${templateMarker}`
+};
+
+const get = id => document.getElementById(id);
+const photos = get("photos");
+const sourceCard = get("sourceCard");
+const slots = get("slots");
+const status = get("saveStatus");
+const generateButton = get("generate");
+const saveDraft = get("saveDraft");
+const publish = get("publish");
+const templateFields = { change: get("changeTemplate"), no_change: get("noChangeTemplate") };
+const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 let problems = [];
 let prompts = [];
-let currentSet = [];
+let problemId = "";
+let items = [];
+let setId = null;
+let revision = 0;
+let draftKey = null;
+let busy = false;
+let dirty = false;
 
+window.addEventListener("beforeunload", event => {
+  if (!dirty) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+
+function showSupabaseError(error) {
+  if (error?.code === "PGRST202") return "SupabaseのSQL Editorで setup-question-sets.sql を実行してください。";
+  return error?.message || "処理に失敗しました。もう一度お試しください。";
+}
+
+function restoreTemplates() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(templateStorageKey)) || {};
+  } catch (error) {
+    console.warn("共通プロンプトの設定を読み込めませんでした。", error);
+  }
+  for (const [type, field] of Object.entries(templateFields)) {
+    field.value = typeof saved[type] === "string" ? saved[type] : defaults[type];
+    field.addEventListener("input", () => {
+      try {
+        localStorage.setItem(templateStorageKey, JSON.stringify({
+          change: templateFields.change.value,
+          no_change: templateFields.no_change.value
+        }));
+      } catch (error) {
+        console.warn("共通プロンプトの設定を保存できませんでした。", error);
+      }
+      updatePromptFields();
+    });
+  }
+}
+
+function promptText(item) {
+  const template = templateFields[item.image_type].value;
+  const block = [
+    "【今回の変換】",
+    `変換テーマ：${item.theme}`
+  ];
+  if (item.image_type === "change") block.push(`難易度：${item.difficulty}`);
+  return template.includes(templateMarker)
+    ? template.replace(templateMarker, () => block.join("\n"))
+    : `${template.trim()}\n\n${block.join("\n")}`.trim();
+}
+
+function updatePromptFields() {
+  slots.querySelectorAll(".fullPrompt").forEach((field, index) => {
+    field.value = promptText(items[index]);
+  });
+}
 
 async function loadData() {
+  try {
+    const [problemResult, promptResult] = await Promise.all([
+      supabaseClient.from("problems").select("id, image_url, photo_id, place_name")
+        .order("created_at", { ascending: false }),
+      supabaseClient.from("prompts").select("id, prompt_text, prompt_type")
+    ]);
+    if (problemResult.error) throw problemResult.error;
+    if (promptResult.error) throw promptResult.error;
+    problems = (problemResult.data || []).filter(problem => problem.image_url);
+    prompts = promptResult.data || [];
 
-  const problemResult =
-    await supabaseClient
-      .from("problems")
-      .select("*")
-      .order("created_at", {
-        ascending: false
-      });
-
-  if (problemResult.error) {
-    console.error(problemResult.error);
-    return;
+    if (draftParameter !== null) {
+      await loadDraft(draftParameter);
+    } else {
+      renderPhotos();
+      generateButton.disabled = !problemId;
+    }
+    sourceCard.hidden = false;
+    get("loadStatus").textContent = problems.length ? "" : "登録済みの元写真がありません。";
+  } catch (error) {
+    get("loadStatus").textContent = `読み込みに失敗しました。${showSupabaseError(error)}`;
   }
-
-  problems = problemResult.data || [];
-
-  const promptResult =
-    await supabaseClient
-      .from("prompts")
-      .select("*");
-
-  if (promptResult.error) {
-    console.error(promptResult.error);
-    return;
-  }
-
-  prompts = promptResult.data || [];
-
-  loadProblemSelect();
 }
 
-
-function loadProblemSelect() {
-
-  const select =
-    document.getElementById("problemSelect");
-
-  select.innerHTML =
-    `<option value="">元写真を選択してください</option>`;
-
-  problems.forEach(problem => {
-
-    const option =
-      document.createElement("option");
-
-    option.value = problem.id;
-
-    option.textContent =
-      `${problem.photo_id || "写真"}`
-      + ` - `
-      + `${problem.place_name || "場所名未設定"}`;
-
-    select.appendChild(option);
-  });
-
-  select.addEventListener(
-    "change",
-    showProblemPreview
-  );
-}
-
-
-function showProblemPreview() {
-
-  const id =
-    document.getElementById(
-      "problemSelect"
-    ).value;
-
-  const problem =
-    problems.find(
-      p => String(p.id) === String(id)
-    );
-
-  const preview =
-    document.getElementById(
-      "problemPreview"
-    );
-
-  if (!problem) {
-    preview.innerHTML = "";
-    return;
+async function loadDraft(id) {
+  if (!/^[1-9]\d*$/.test(id)) throw new Error("セットIDが不正です。");
+  const [setResult, imageResult] = await Promise.all([
+    supabaseClient.from("question_sets").select("*").eq("id", id).single(),
+    supabaseClient.from("set_images").select("*").eq("set_id", id)
+      .order("display_order", { ascending: true })
+  ]);
+  if (setResult.error) throw setResult.error;
+  if (imageResult.error) throw imageResult.error;
+  const draft = setResult.data;
+  if (draft.published_at) throw new Error("完成セットはセット一覧から確認できます。");
+  if (!problems.some(problem => String(problem.id) === draft.problem_id)) {
+    throw new Error("元写真が見つかりません。");
+  }
+  const stored = imageResult.data || [];
+  if (stored.length !== 12 || stored.some((item, index) => item.display_order !== index + 1)) {
+    throw new Error("表示順1～12の出題枠が必要です。");
   }
 
-  preview.innerHTML = `
-    <img src="${problem.image_url}">
-    <p>
-      ${escapeHtml(problem.place_name || "")}
-    </p>
-  `;
+  setId = draft.id;
+  revision = draft.edit_revision ?? 0;
+  problemId = draft.problem_id;
+  items = stored.map(item => ({
+    prompt_id: item.prompt_id,
+    theme: prompts.find(prompt => String(prompt.id) === String(item.prompt_id))?.prompt_text
+      || `テーマID ${item.prompt_id}（未取得）`,
+    difficulty: item.difficulty,
+    image_type: item.image_type,
+    image_url: item.image_url
+  }));
+  generateButton.parentElement.hidden = true;
+  renderPhotos();
+  renderItems();
 }
 
+function renderPhotos() {
+  photos.replaceChildren();
+  photos.hidden = setId !== null;
+  for (const problem of setId === null ? problems : []) {
+    const id = String(problem.id);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "photo";
+    button.dataset.id = id;
+    const image = document.createElement("img");
+    image.src = problem.image_url;
+    image.alt = "";
+    image.loading = "lazy";
+    const name = document.createElement("strong");
+    name.textContent = problem.place_name || "場所名未設定";
+    const photoCode = document.createElement("small");
+    photoCode.textContent = problem.photo_id || "";
+    button.append(image, name, photoCode);
+    button.addEventListener("click", () => {
+      if (id === problemId) return;
+      if (!discardPlan()) return;
+      problemId = id;
+      updateSelection();
+    });
+    photos.append(button);
+  }
+  updateSelection();
+}
+
+function updateSelection() {
+  for (const button of photos.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.id === problemId));
+  }
+  const selected = problems.find(problem => String(problem.id) === problemId);
+  get("selection").textContent = selected
+    ? `選択中：${selected.place_name || selected.photo_id || "元写真"}`
+    : "サムネイルから元写真を選んでください。";
+  const link = get("downloadOriginal");
+  link.hidden = !selected;
+  if (selected) {
+    link.href = selected.image_url;
+    get("original").src = selected.image_url;
+  }
+  updateControls();
+}
+
+function discardPlan() {
+  if (items.length && !window.confirm("現在の出題予定と未保存の画像を破棄しますか？")) return false;
+  for (const item of items) {
+    if (item.preview) URL.revokeObjectURL(item.preview);
+  }
+  items = [];
+  draftKey = null;
+  dirty = false;
+  status.textContent = "";
+  renderItems();
+  return true;
+}
 
 function shuffle(array) {
-
   const copy = [...array];
-
-  for (
-    let i = copy.length - 1;
-    i > 0;
-    i--
-  ) {
-
-    const j =
-      Math.floor(
-        Math.random() * (i + 1)
-      );
-
-    [copy[i], copy[j]] =
-      [copy[j], copy[i]];
+  for (let index = copy.length - 1; index > 0; index--) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[other]] = [copy[other], copy[index]];
   }
-
   return copy;
 }
 
-
 function generateSet() {
-
-  const problemId =
-    document.getElementById(
-      "problemSelect"
-    ).value;
-
-  if (!problemId) {
-    alert("元写真を選択してください。");
+  if (!problemId || setId !== null) return;
+  const changes = prompts.filter(prompt => prompt.prompt_type === "change");
+  const noChanges = prompts.filter(prompt => prompt.prompt_type === "no_change");
+  if (changes.length < 10 || noChanges.length < 2) {
+    get("loadStatus").textContent = "テーマを内容変化10件以上、内容非変化2件以上登録してください。";
     return;
   }
-
-
-  const changePrompts =
-    prompts.filter(
-      p => p.prompt_type === "change"
-    );
-
-  const noChangePrompts =
-    prompts.filter(
-      p => p.prompt_type === "no_change"
-    );
-
-
-  if (changePrompts.length < 10) {
-
-    alert(
-      "内容変化プロンプトが10個以上必要です。"
-    );
-
-    return;
-  }
-
-
-  if (noChangePrompts.length < 2) {
-
-    alert(
-      "内容非変化プロンプトが2個以上必要です。"
-    );
-
-    return;
-  }
-
-
-  const selectedChange =
-    shuffle(changePrompts)
-      .slice(0, 10);
-
-  const selectedNoChange =
-    shuffle(noChangePrompts)
-      .slice(0, 2);
-
-
-  const difficulties =
-    [
-      5, 5,
-      4, 4,
-      3, 3,
-      2, 2,
-      1, 1
-    ];
-
-
-  currentSet = [];
-
-
-  for (
-    let i = 0;
-    i < 10;
-    i++
-  ) {
-
-    currentSet.push({
-
-      display_order: i + 1,
-
-      prompt_id:
-        selectedChange[i].id,
-
-      prompt_text:
-        selectedChange[i].prompt_text,
-
-      difficulty:
-        difficulties[i],
-
-      image_type:
-        "change",
-
-      image_url:
-        null
-    });
-  }
-
-
-  for (
-    let i = 0;
-    i < 2;
-    i++
-  ) {
-
-    currentSet.push({
-
-      display_order:
-        11 + i,
-
-      prompt_id:
-        selectedNoChange[i].id,
-
-      prompt_text:
-        selectedNoChange[i].prompt_text,
-
-      difficulty:
-        null,
-
-      image_type:
-        "no_change",
-
-      image_url:
-        null
-    });
-  }
-
-
-  displaySet();
-
-}
-
-
-function displaySet() {
-
-  const slots =
-    document.getElementById("slots");
-
-  slots.innerHTML = "";
-
-  currentSet.forEach(
-    (item, index) => {
-
-      const div =
-        document.createElement("div");
-
-      div.className = "slot";
-
-
-      const difficultyText =
-        item.difficulty === null
-          ? "難易度なし"
-          : `難易度：${item.difficulty}`;
-
-
-      const typeText =
-        item.image_type === "change"
-          ? "内容変化"
-          : "内容非変化";
-
-
-      div.innerHTML = `
-
-        <div class="slot-title">
-          ${index + 1}枚目
-        </div>
-
-        <div>
-          種類：${typeText}
-        </div>
-
-        <div class="difficulty">
-          ${difficultyText}
-        </div>
-
-        <div class="change">
-          今回の変換：
-          ${escapeHtml(item.prompt_text)}
-        </div>
-
-      `;
-
-      slots.appendChild(div);
-    }
-  );
-
-
-  document.getElementById(
-    "saveButton"
-  ).style.display = "inline-block";
-}
-
-
-async function saveSet() {
-
-  const problemId =
-    document.getElementById(
-      "problemSelect"
-    ).value;
-
-  if (!problemId || currentSet.length !== 12) {
-    alert("セットを作成してください。");
-    return;
-  }
-
-
-  const message =
-    document.getElementById("message");
-
-  message.textContent =
-    "保存中...";
-
-
-  const setResult =
-    await supabaseClient
-      .from("question_sets")
-      .insert({
-        problem_id: String(problemId)
-      })
-      .select()
-      .single();
-
-
-  if (setResult.error) {
-
-    console.error(setResult.error);
-
-    message.textContent =
-      "セットの保存に失敗しました。";
-
-    return;
-  }
-
-
-  const setId =
-    setResult.data.id;
-
-
-  const rows =
-    currentSet.map(item => ({
-
-      set_id: setId,
-
-      image_url:
-        item.image_url,
-
-      display_order:
-        item.display_order,
-
-      prompt_id:
-        item.prompt_id,
-
-      difficulty:
-        item.difficulty,
-
-      image_type:
-        item.image_type
-
+  if (!discardPlan()) return;
+
+  draftKey = crypto.randomUUID();
+  const difficulties = [5, 5, 4, 4, 3, 3, 2, 2, 1, 1];
+  items = [...shuffle(changes).slice(0, 10), ...shuffle(noChanges).slice(0, 2)]
+    .map((prompt, index) => ({
+      prompt_id: prompt.id,
+      theme: prompt.prompt_text,
+      difficulty: difficulties[index] ?? null,
+      image_type: prompt.prompt_type,
+      image_url: null
     }));
+  dirty = true;
+  get("loadStatus").textContent = "";
+  renderItems();
+  get("editor").scrollIntoView({ block: "start" });
+}
 
+function renderItems() {
+  get("editor").hidden = items.length === 0;
+  slots.replaceChildren();
+  items.forEach((item, index) => {
+    const article = document.createElement("article");
+    article.className = "slot";
+    article.innerHTML = `
+      <h3></h3>
+      <p class="kind"></p>
+      <div class="imagePreview"></div>
+      <label>生成画像を選択<input type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <div class="actions">
+        <button type="button" class="up">↑ 上へ</button>
+        <button type="button" class="down">↓ 下へ</button>
+      </div>
+      <details style="margin-top:10px">
+        <summary>プロンプト全文</summary>
+        <textarea class="fullPrompt" rows="7" readonly aria-label="プロンプト全文"></textarea>
+        <button type="button" class="copy">全文をコピー</button>
+        <span class="copyStatus" role="status"></span>
+      </details>`;
+    article.querySelector("h3").textContent = `${index + 1}枚目　${item.theme}`;
+    article.querySelector(".kind").textContent = item.image_type === "change"
+      ? `内容変化・難易度 ${item.difficulty}`
+      : "内容非変化";
+    const preview = article.querySelector(".imagePreview");
+    renderPreview(preview, item);
+    const input = article.querySelector("input");
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      if (file) await selectImage(item, file, preview);
+      input.value = "";
+    });
+    article.querySelector(".up").addEventListener("click", () => moveItem(index, -1));
+    article.querySelector(".down").addEventListener("click", () => moveItem(index, 1));
+    const field = article.querySelector(".fullPrompt");
+    field.value = promptText(item);
+    article.querySelector(".copy").addEventListener("click", async () => {
+      const feedback = article.querySelector(".copyStatus");
+      try {
+        await navigator.clipboard.writeText(field.value);
+        feedback.textContent = "コピーしました";
+      } catch {
+        field.focus();
+        field.select();
+        feedback.textContent = "選択した全文をコピーしてください。";
+      }
+    });
+    slots.append(article);
+  });
+  updateControls();
+}
 
-  const imageResult =
-    await supabaseClient
-      .from("set_images")
-      .insert(rows);
+function renderPreview(container, item) {
+  container.replaceChildren();
+  const source = item.preview || item.image_url;
+  if (source) {
+    const image = document.createElement("img");
+    image.src = source;
+    image.alt = `${item.theme}の生成画像`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "拡大";
+    button.addEventListener("click", () => {
+      const dialog = get("zoom");
+      const enlarged = dialog.querySelector("img");
+      enlarged.src = source;
+      enlarged.alt = image.alt;
+      dialog.showModal();
+    });
+    container.append(image, button);
+  }
+  const label = document.createElement("small");
+  label.textContent = item.file ? `未保存：${item.file.name}` : item.image_url ? "保存済み" : "画像未登録";
+  container.append(label);
+}
 
-
-  if (imageResult.error) {
-
-    console.error(imageResult.error);
-
-    message.textContent =
-      "画像情報の保存に失敗しました。";
-
+async function selectImage(item, file, container) {
+  status.textContent = "";
+  if (!extensions[file.type]) {
+    status.textContent = "JPEG・PNG・WebPのいずれかを選んでください。";
     return;
   }
-
-
-  message.textContent =
-    "セットを保存しました！";
-
+  const source = URL.createObjectURL(file);
+  busy = true;
+  updateControls();
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    if (item.preview) URL.revokeObjectURL(item.preview);
+    item.preview = source;
+    item.file = file;
+    item.path = `set-image-${crypto.randomUUID()}.${extensions[file.type]}`;
+    item.uploadedUrl = null;
+    dirty = true;
+    renderPreview(container, item);
+  } catch {
+    URL.revokeObjectURL(source);
+    status.textContent = "選んだ画像を開けませんでした。別のファイルを選んでください。";
+  } finally {
+    busy = false;
+    updateControls();
+  }
 }
 
-
-function escapeHtml(text) {
-
-  const div =
-    document.createElement("div");
-
-  div.textContent = text;
-
-  return div.innerHTML;
+function moveItem(index, offset) {
+  const target = index + offset;
+  if (target < 0 || target >= items.length) return;
+  [items[index], items[target]] = [items[target], items[index]];
+  dirty = true;
+  renderItems();
+  const article = slots.children[target];
+  const button = article.querySelector(offset < 0 ? ".up" : ".down");
+  (button.disabled ? article.querySelector(offset < 0 ? ".down" : ".up") : button).focus();
 }
 
+function updateControls() {
+  const chosen = items.filter(item => item.file || item.image_url).length;
+  const saved = items.filter(item => item.image_url && !item.file).length;
+  get("progress").textContent = `画像あり ${chosen}/12枚（保存済み ${saved}枚）`;
+  generateButton.disabled = busy || !problemId || setId !== null;
+  for (const button of photos.querySelectorAll("button")) button.disabled = busy;
+  saveDraft.disabled = busy || items.length !== 12 || !dirty;
+  publish.disabled = busy || chosen !== 12 || items.length !== 12;
+  [...slots.children].forEach((article, index) => {
+    article.querySelector("input").disabled = busy;
+    article.querySelector(".up").disabled = busy || index === 0;
+    article.querySelector(".down").disabled = busy || index === items.length - 1;
+  });
+}
 
+async function uploadImage(item) {
+  if (!item.file || item.uploadedUrl) return;
+  const { error } = await bucket.upload(item.path, item.file, {
+    contentType: item.file.type,
+    upsert: false
+  });
+  if (error) {
+    // The response can be lost after Storage has already accepted this unique path.
+    const duplicate = error.error === "Duplicate" || String(error.status ?? error.statusCode) === "409";
+    if (!duplicate) throw error;
+  }
+  item.uploadedUrl = bucket.getPublicUrl(item.path).data.publicUrl;
+}
+
+async function saveSet(finalize) {
+  if (busy || items.length !== 12 || (finalize && items.some(item => !item.file && !item.image_url))) return;
+  busy = true;
+  updateControls();
+  try {
+    for (const [index, item] of items.entries()) {
+      if (!item.file || item.uploadedUrl) continue;
+      status.textContent = `${index + 1}枚目の画像をアップロード中…`;
+      try {
+        await uploadImage(item);
+      } catch (error) {
+        throw new Error(`${index + 1}枚目のアップロードに失敗しました。${showSupabaseError(error)}`);
+      }
+    }
+    status.textContent = "セットを保存中…";
+    const { data, error } = await supabaseClient.rpc("save_campus_question_set", {
+      p_set_id: setId,
+      p_problem_id: problemId,
+      p_draft_key: draftKey,
+      p_revision: revision,
+      p_items: items.map(item => ({
+        prompt_id: item.prompt_id,
+        difficulty: item.difficulty,
+        image_type: item.image_type,
+        image_url: item.uploadedUrl || item.image_url
+      })),
+      p_publish: finalize
+    });
+    if (error) throw error;
+    const saved = data?.[0];
+    if (!saved) throw new Error("保存結果を取得できませんでした。");
+    setId = saved.saved_id;
+    revision = saved.saved_revision;
+    dirty = false;
+    if (finalize) {
+      location.replace("set-list.html?registered=" + encodeURIComponent(setId));
+      return;
+    }
+    history.replaceState(null, "", "set-create.html?set=" + encodeURIComponent(setId));
+    generateButton.parentElement.hidden = true;
+    for (const item of items) {
+      if (item.preview) URL.revokeObjectURL(item.preview);
+      item.image_url = item.uploadedUrl || item.image_url;
+      item.file = null;
+      item.preview = null;
+      item.uploadedUrl = null;
+    }
+    renderPhotos();
+    renderItems();
+    status.textContent = "下書きを保存しました。セット一覧から作業を再開できます。";
+  } catch (error) {
+    status.textContent = `保存できませんでした。${showSupabaseError(error)}`;
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+generateButton.addEventListener("click", generateSet);
+saveDraft.addEventListener("click", () => saveSet(false));
+publish.addEventListener("click", () => saveSet(true));
+restoreTemplates();
 loadData();
-
 </script>
-
 </body>
 </html>

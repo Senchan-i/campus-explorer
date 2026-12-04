@@ -2,92 +2,46 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
-
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>セット一覧</title>
-
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
   <style>
-
-    body {
-      margin: 0;
-      font-family: sans-serif;
-      background: #f5f5f5;
-    }
-
-    header {
-      background: #222;
-      color: white;
-      padding: 20px;
-      text-align: center;
-    }
-
-    main {
-      max-width: 900px;
-      margin: 30px auto;
-      padding: 0 20px;
-    }
-
-    button {
-      padding: 10px 16px;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-
-    .back {
-      background: #ddd;
-      margin-bottom: 20px;
-    }
-
-    .set {
-      background: white;
-      padding: 20px;
-      margin-bottom: 20px;
-      border-radius: 12px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    }
-
-    .set img {
-      width: 200px;
-      max-width: 100%;
-      border-radius: 8px;
-    }
-
-    .item {
-      border-top: 1px solid #ddd;
-      padding: 12px 0;
-    }
-
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: sans-serif; background: #f5f5f5; color: #222; }
+    header { background: #222; color: white; padding: 18px; text-align: center; }
+    main { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+    nav { display: flex; flex-wrap: wrap; gap: 20px; }
+    a { color: #234b77; }
+    .set { background: white; padding: clamp(14px, 3vw, 24px); margin: 16px 0; border-radius: 12px; }
+    .set h2 { margin-top: 0; }
+    img { display: block; max-width: 100%; border-radius: 6px; object-fit: contain; }
+    .original img { width: 240px; max-height: 240px; }
+    .images { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 165px), 1fr)); gap: 10px; }
+    .images li { background: #f5f5f5; padding: 10px; border-radius: 7px; overflow-wrap: anywhere; }
+    .images img { width: 100%; aspect-ratio: 4 / 3; margin-top: 6px; }
+    .images p { margin: 5px 0; }
   </style>
 </head>
-
 <body>
-
-<header>
-  <h1>セット一覧</h1>
-</header>
-
+<header><h1>セット一覧</h1></header>
 <main>
-
-  <button
-    class="back"
-    onclick="location.href='admin.html'">
-    ← 管理者メインへ戻る
-  </button>
-
-  <div id="list">
-    読み込み中...
-  </div>
-
+  <nav><a href="admin.html">← 管理者メインへ戻る</a><a href="set-create.html">新しいセットを作る</a></nav>
+  <p id="status" role="status">読み込み中…</p>
+  <div id="list"></div>
+  <template id="setCard">
+    <article class="set">
+      <h2></h2>
+      <p class="state"></p>
+      <p class="place"></p>
+      <a class="original" target="_blank" rel="noopener" hidden><img alt="元写真"></a>
+      <p><a class="resume" hidden>下書きを開く</a></p>
+      <h3>出題画像</h3>
+      <div class="imagesStatus"></div>
+      <ol class="images"></ol>
+    </article>
+  </template>
 </main>
-
-
 <script>
-
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
 
@@ -97,166 +51,108 @@ const supabaseClient =
     SUPABASE_PUBLISHABLE_KEY
   );
 
+const list = document.getElementById("list");
+const status = document.getElementById("status");
+const template = document.getElementById("setCard");
 
 async function loadSets() {
-
-  const list =
-    document.getElementById("list");
-
-
-  const { data: sets, error } =
-    await supabaseClient
-      .from("question_sets")
-      .select("*")
-      .order("created_at", {
-        ascending: false
-      });
-
-
-  if (error) {
-
-    console.error(error);
-
-    list.textContent =
-      "読み込みに失敗しました。";
-
-    return;
-  }
-
-
-  if (!sets || sets.length === 0) {
-
-    list.textContent =
-      "まだセットがありません。";
-
-    return;
-  }
-
-
-  list.innerHTML = "";
-
-
-  for (const set of sets) {
-
-    const { data: images } =
-      await supabaseClient
-        .from("set_images")
-        .select("*")
-        .eq("set_id", set.id)
-        .order("display_order", {
-          ascending: true
-        });
-
-
-    const problem =
-      await getProblem(set.problem_id);
-
-
-    const div =
-      document.createElement("div");
-
-    div.className = "set";
-
-
-    let html = `
-
-      <h2>
-        セット ${set.id}
-      </h2>
-
-    `;
-
-
-    if (problem) {
-
-      html += `
-
-        <p>
-          元写真：
-          ${escapeHtml(
-            problem.place_name || ""
-          )}
-        </p>
-
-        <img
-          src="${problem.image_url}"
-          alt="元写真">
-
-      `;
+  try {
+    const [setResult, promptResult, problemResult] = await Promise.all([
+      supabaseClient.from("question_sets").select("*").order("created_at", { ascending: false }),
+      supabaseClient.from("prompts").select("id, prompt_text"),
+      supabaseClient.from("problems").select("id, photo_id, place_name, image_url")
+    ]);
+    if (setResult.error) throw setResult.error;
+    const sets = setResult.data || [];
+    const themes = new Map((promptResult.data || []).map(prompt => [String(prompt.id), prompt.prompt_text]));
+    const problems = new Map((problemResult.data || []).map(problem => [String(problem.id), problem]));
+    const registered = new URLSearchParams(location.search).get("registered");
+    status.textContent = sets.length ? "" : "まだセットがありません。";
+    if (sets.some(set => String(set.id) === registered && set.published_at)) {
+      status.textContent = `セット ${registered} を完成登録しました。`;
+    }
+    if (promptResult.error || problemResult.error) {
+      status.textContent += " 元写真またはテーマの一部を読み込めませんでした。";
     }
 
-
-    html += `<h3>出題画像</h3>`;
-
-
-    (images || []).forEach(
-      item => {
-
-        const typeName =
-          item.image_type === "change"
-            ? "内容変化"
-            : "内容非変化";
-
-
-        html += `
-
-          <div class="item">
-
-            <strong>
-              ${item.display_order}枚目
-            </strong>
-
-            <br>
-
-            種類：
-            ${typeName}
-
-            <br>
-
-            難易度：
-            ${item.difficulty ?? "なし"}
-
-          </div>
-
-        `;
-      }
-    );
-
-
-    div.innerHTML = html;
-
-    list.appendChild(div);
+    for (const set of sets) {
+      const card = renderSetHeader(set, problems.get(String(set.problem_id)));
+      list.append(card);
+      const { data, error } = await supabaseClient.from("set_images").select("*")
+        .eq("set_id", set.id).order("display_order", { ascending: true });
+      renderImages(card, set, data || [], themes, error);
+    }
+  } catch (error) {
+    status.textContent = `読み込みに失敗しました。${error.message || ""}`;
   }
 }
 
-
-async function getProblem(problemId) {
-
-  const { data } =
-    await supabaseClient
-      .from("problems")
-      .select("*")
-      .eq("id", problemId)
-      .maybeSingle();
-
-  return data;
+function renderSetHeader(set, problem) {
+  const card = template.content.firstElementChild.cloneNode(true);
+  card.querySelector("h2").textContent = `セット ${set.id}`;
+  card.querySelector(".state").textContent = set.published_at ? "完成登録済み" : "下書き";
+  card.querySelector(".place").textContent = problem
+    ? `元写真：${problem.place_name || problem.photo_id || "場所名未設定"}`
+    : "元写真を取得できませんでした。";
+  if (problem?.image_url) {
+    const original = card.querySelector(".original");
+    original.hidden = false;
+    original.href = problem.image_url;
+    original.querySelector("img").src = problem.image_url;
+  }
+  return card;
 }
 
+function renderImages(card, set, images, themes, error) {
+  const imageStatus = card.querySelector(".imagesStatus");
+  if (error) {
+    imageStatus.textContent = "出題画像を読み込めませんでした。";
+    return;
+  }
+  const completed = images.filter(item => item.image_url).length;
+  imageStatus.textContent = `登録画像 ${completed}/12枚`;
+  const hasAllSlots = images.length === 12 && images.every((item, index) => item.display_order === index + 1);
+  if (!set.published_at && hasAllSlots) {
+    const resume = card.querySelector(".resume");
+    resume.hidden = false;
+    resume.href = `set-create.html?set=${encodeURIComponent(set.id)}`;
+  }
+  if (!images.length) imageStatus.textContent = "出題枠がありません。";
 
-function escapeHtml(text) {
-
-  const div =
-    document.createElement("div");
-
-  div.textContent = text;
-
-  return div.innerHTML;
+  const gallery = card.querySelector(".images");
+  for (const item of images) {
+    const row = document.createElement("li");
+    const title = document.createElement("strong");
+    const theme = themes.get(String(item.prompt_id)) || `テーマID ${item.prompt_id}（未取得）`;
+    title.textContent = `${item.display_order}枚目　${theme}`;
+    const type = document.createElement("p");
+    if (item.image_type === "change") {
+      type.textContent = `内容変化・難易度 ${item.difficulty ?? "未設定"}`;
+    } else {
+      type.textContent = item.image_type === "no_change" ? "内容非変化" : "種類未設定";
+    }
+    row.append(title, type);
+    if (item.image_url) {
+      const link = document.createElement("a");
+      link.href = item.image_url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      const image = document.createElement("img");
+      image.src = item.image_url;
+      image.alt = `${theme}の生成画像を拡大`;
+      image.loading = "lazy";
+      link.append(image);
+      row.append(link);
+    } else {
+      const empty = document.createElement("p");
+      empty.textContent = "画像未登録";
+      row.append(empty);
+    }
+    gallery.append(row);
+  }
 }
-
 
 loadSets();
-
 </script>
-
 </body>
 </html>
