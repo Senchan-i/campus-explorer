@@ -108,6 +108,7 @@
 
 </main>
 
+<script src="copy-original.js"></script>
 <script>
 
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
@@ -158,8 +159,8 @@ async function loadProblems() {
     card.innerHTML = `
 
       <img
-        src="${problem.image_url}"
         alt="元写真">
+      <div class="originalCopy"></div>
 
       <div class="info">
 
@@ -210,6 +211,13 @@ async function loadProblems() {
       </div>
     `;
 
+    const image = card.querySelector("img");
+    if (problem.image_url) {
+      image.src = problem.image_url;
+      card.querySelector(".originalCopy").append(createOriginalCopy(problem.image_url));
+    } else {
+      image.hidden = true;
+    }
     list.appendChild(card);
   });
 }

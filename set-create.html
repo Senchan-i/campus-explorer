@@ -54,6 +54,7 @@
       <img id="original" alt="選択中の元写真">
       <span>元写真を別タブで開く</span>
     </a>
+    <div id="sourceCopy" hidden></div>
     <div class="actions" style="margin-top:12px">
       <button id="generate" class="primary">12枚の予定を作る</button>
     </div>
@@ -61,6 +62,7 @@
 
   <section id="editor" hidden>
     <h2>出題画像</h2>
+    <div id="editorCopy" hidden></div>
     <p id="progress" role="status"></p>
     <p>同じ元写真と各枠のプロンプトをAIに渡して変換用の指示文を作り、生成した画像を対応する枠に追加してください。上へ・下へで、場所がわかりにくい画像から順に並べます。</p>
     <details>
@@ -85,6 +87,7 @@
   <form method="dialog"><button>閉じる</button></form>
   <img alt="">
 </dialog>
+<script src="copy-original.js"></script>
 <script>
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
@@ -288,6 +291,15 @@ function updateSelection() {
   if (selected) {
     link.href = selected.image_url;
     get("original").src = selected.image_url;
+  }
+  for (const id of ["sourceCopy", "editorCopy"]) {
+    const container = get(id);
+    container.hidden = !selected;
+    if (container.dataset.imageUrl !== selected?.image_url) {
+      container.replaceChildren();
+      if (selected) container.append(createOriginalCopy(selected.image_url));
+      container.dataset.imageUrl = selected?.image_url ?? "";
+    }
   }
   updateControls();
 }

@@ -2,162 +2,219 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
-
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>プロンプト一覧</title>
-
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
   <style>
-    body {
-      margin: 0;
-      font-family: sans-serif;
-      background: #f5f5f5;
-    }
-
-    header {
-      background: #222;
-      color: white;
-      padding: 20px;
-      text-align: center;
-    }
-
-    main {
-      max-width: 700px;
-      margin: 30px auto;
-      padding: 0 20px;
-    }
-
-    button {
-      padding: 10px 16px;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-
-    .back {
-      background: #ddd;
-      margin-bottom: 20px;
-    }
-
-    .prompt {
-      background: white;
-      padding: 20px;
-      margin-bottom: 12px;
-      border-radius: 12px;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
-    }
-
-    .type {
-      font-size: 13px;
-      color: #666;
-      margin-bottom: 8px;
-    }
-
-    .text {
-      font-size: 16px;
-    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f5f5; color: #222; font: 16px/1.55 sans-serif; }
+    header { background: #222; color: white; padding: 18px; text-align: center; }
+    main { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+    nav { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-bottom: 20px; }
+    a { color: #234b77; }
+    button { font: inherit; color: #222; background: #fff; border: 1px solid #bbb; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    .primary, [role="tab"][aria-selected="true"] { color: #fff; background: #222; border-color: #222; }
+    [role="tablist"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+    [role="tab"] { padding-inline: 6px; }
+    [role="tab"]:focus-visible, [role="tabpanel"]:focus-visible { outline: 2px solid #234b77; outline-offset: 3px; }
+    .cards { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+    .prompt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; background: #fff; padding: 14px; border-radius: 10px; }
+    .text { flex: 1 1 12rem; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .prompt button { margin-left: auto; }
+    dialog { width: min(530px, calc(100% - 24px)); border: 0; border-radius: 12px; padding: 18px; }
+    dialog::backdrop { background: #0007; }
+    dialog h2 { margin: 0 0 6px; }
+    dialog label { display: block; }
+    textarea { display: block; width: 100%; font: inherit; padding: 8px; margin-top: 5px; resize: vertical; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+    .feedback { color: #504b42; }
+    .feedback:empty, [hidden] { display: none !important; }
   </style>
 </head>
-
 <body>
-
-<header>
-  <h1>プロンプト一覧</h1>
-</header>
-
+<header><h1>プロンプト一覧</h1></header>
 <main>
-
-  <button
-    class="back"
-    onclick="location.href='admin.html'">
-    ← 管理者メインへ戻る
-  </button>
-
-  <div id="list">
-    読み込み中...
+  <nav><a href="admin.html">← 管理者メインへ戻る</a><a href="prompt-admin.html">新しく登録する</a></nav>
+  <div role="tablist" aria-label="プロンプトの種類">
+    <button type="button" id="tab-change" role="tab" aria-controls="panel-change" aria-selected="true">内容変化</button>
+    <button type="button" id="tab-no_change" role="tab" aria-controls="panel-no_change" aria-selected="false" tabindex="-1">内容非変化</button>
   </div>
-
+  <p id="status" class="feedback" role="status">読み込み中…</p>
+  <button type="button" id="retry" hidden>再読み込み</button>
+  <section id="panel-change" role="tabpanel" aria-labelledby="tab-change" tabindex="0"></section>
+  <section id="panel-no_change" role="tabpanel" aria-labelledby="tab-no_change" tabindex="0" hidden></section>
 </main>
 
-<script>
+<dialog id="editor" aria-labelledby="edit-title">
+  <form id="edit-form">
+    <h2 id="edit-title">プロンプトを編集</h2>
+    <p id="edit-category"></p>
+    <label for="edit-text">今回の変換</label>
+    <textarea id="edit-text" rows="7" required></textarea>
+    <p id="edit-status" class="feedback" role="status"></p>
+    <div class="actions">
+      <button type="button" id="cancel">キャンセル</button>
+      <button type="submit" id="save" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
 
+<script>
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
+const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const get = id => document.getElementById(id);
+const labels = { change: "内容変化", no_change: "内容非変化" };
+const types = Object.keys(labels);
+const columns = "id,prompt_text,prompt_type";
+const editor = get("editor");
+const field = get("edit-text");
+const editStatus = get("edit-status");
+const status = get("status");
+const retry = get("retry");
+let editing = null;
+let saving = false;
 
-const supabaseClient =
-  supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
-  );
-
-
-async function loadPrompts() {
-
-  const list =
-    document.getElementById("list");
-
-  const { data, error } =
-    await supabaseClient
-      .from("prompts")
-      .select("*")
-      .order("created_at", {
-        ascending: false
-      });
-
-  if (error) {
-    console.error(error);
-    list.textContent =
-      "読み込みに失敗しました。";
-    return;
+function selectTab(type, focus = false) {
+  for (const name of types) {
+    const active = name === type;
+    const tab = get(`tab-${name}`);
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    get(`panel-${name}`).hidden = !active;
+    if (active && focus) tab.focus();
   }
+}
 
-  if (!data || data.length === 0) {
-    list.textContent =
-      "まだ登録されていません。";
-    return;
-  }
-
-  list.innerHTML = "";
-
-  data.forEach(prompt => {
-
-    const div =
-      document.createElement("div");
-
-    div.className = "prompt";
-
-    const typeName =
-      prompt.prompt_type === "change"
-        ? "内容変化"
-        : "内容非変化";
-
-    div.innerHTML = `
-      <div class="type">${typeName}</div>
-      <div class="text">${escapeHtml(prompt.prompt_text)}</div>
-    `;
-
-    list.appendChild(div);
+for (const [index, type] of types.entries()) {
+  const tab = get(`tab-${type}`);
+  tab.addEventListener("click", () => selectTab(type));
+  tab.addEventListener("keydown", event => {
+    const destination = {
+      ArrowLeft: (index + types.length - 1) % types.length,
+      ArrowRight: (index + 1) % types.length,
+      Home: 0,
+      End: types.length - 1
+    }[event.key];
+    if (typeof destination !== "number") return;
+    event.preventDefault();
+    selectTab(types[destination], true);
   });
 }
 
-
-function escapeHtml(text) {
-
-  const div =
-    document.createElement("div");
-
-  div.textContent = text;
-
-  return div.innerHTML;
+async function loadPrompts() {
+  status.textContent = "読み込み中…";
+  retry.hidden = true;
+  try {
+    if (!supabaseClient) throw new Error("Supabase client unavailable");
+    const prompts = [];
+    const pageSize = 100;
+    for (let start = 0; ; start += pageSize) {
+      const { data, error } = await supabaseClient.from("prompts")
+        .select(columns)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(start, start + pageSize - 1);
+      if (error) throw error;
+      prompts.push(...data);
+      if (data.length < pageSize) break;
+    }
+    for (const type of types) renderPrompts(type, prompts.filter(prompt => prompt.prompt_type === type));
+    status.textContent = "";
+  } catch {
+    status.textContent = "プロンプトを読み込めませんでした。通信とSupabaseの読み取り権限を確認してください。";
+    retry.hidden = false;
+  }
 }
 
+function renderPrompts(type, prompts) {
+  const panel = get(`panel-${type}`);
+  get(`tab-${type}`).textContent = `${labels[type]}（${prompts.length}）`;
+  if (!prompts.length) {
+    const empty = document.createElement("p");
+    empty.textContent = `${labels[type]}のプロンプトはまだ登録されていません。`;
+    panel.replaceChildren(empty);
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "cards";
+  for (const prompt of prompts) {
+    const card = document.createElement("li");
+    card.className = "prompt";
+    const text = document.createElement("p");
+    text.className = "text";
+    text.textContent = prompt.prompt_text;
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "編集";
+    edit.addEventListener("click", () => {
+      editing = { prompt, text };
+      get("edit-category").textContent = labels[type];
+      field.value = prompt.prompt_text;
+      field.setCustomValidity("");
+      editStatus.textContent = "";
+      status.textContent = "";
+      editor.showModal();
+      field.focus();
+    });
+    card.append(text, edit);
+    list.append(card);
+  }
+  panel.replaceChildren(list);
+}
 
+get("edit-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!editing || saving) return;
+  const { prompt, text } = editing;
+  const value = field.value.trim();
+  if (!value) {
+    field.setCustomValidity("「今回の変換」を入力してください。");
+    field.reportValidity();
+    return;
+  }
+  if (value === prompt.prompt_text) {
+    editor.close();
+    return;
+  }
+  saving = true;
+  field.readOnly = true;
+  get("save").disabled = get("cancel").disabled = true;
+  editStatus.textContent = "保存中…";
+  try {
+    const { data, error } = await supabaseClient.from("prompts")
+      .update({ prompt_text: value })
+      .eq("id", prompt.id)
+      .eq("prompt_text", prompt.prompt_text)
+      .select(columns)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      editStatus.textContent = "保存できませんでした。別の画面で変更されていないか、Supabaseの更新権限があるか確認してください。入力内容はこのままコピーできます。";
+      return;
+    }
+    prompt.prompt_text = data.prompt_text;
+    text.textContent = data.prompt_text;
+    editor.close();
+    status.textContent = "プロンプトを保存しました。";
+  } catch (error) {
+    editStatus.textContent = error.code === "42501"
+      ? "Supabaseでプロンプトの更新が許可されていません。入力内容はこのままコピーできます。"
+      : "保存できませんでした。通信を確認して、もう一度お試しください。";
+  } finally {
+    saving = false;
+    field.readOnly = false;
+    get("save").disabled = get("cancel").disabled = false;
+  }
+});
+
+field.addEventListener("input", () => field.setCustomValidity(""));
+get("cancel").addEventListener("click", () => editor.close());
+editor.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
+editor.addEventListener("close", () => { editing = null; });
+retry.addEventListener("click", loadPrompts);
 loadPrompts();
-
 </script>
-
 </body>
 </html>
