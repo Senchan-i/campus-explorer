@@ -1,0 +1,30 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f5f5; color: #222; font: 16px/1.55 sans-serif; }
+a { color: #234b77; }
+button { font: inherit; color: #222; background: #fff; border: 1px solid #bbb; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+.primary, [role="tab"][aria-selected="true"] { color: #fff; background: #222; border-color: #222; }
+[role="tablist"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+[role="tab"] { padding-inline: 6px; }
+[role="tab"]:focus-visible, [role="tabpanel"]:focus-visible { outline: 2px solid #234b77; outline-offset: 3px; }
+.cards { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.prompt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; background: #fff; padding: 14px; border-radius: 10px; }
+.text { flex: 1 1 12rem; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt button { margin-left: auto; }
+dialog { width: min(530px, calc(100% - 24px)); border: 0; border-radius: 12px; padding: 18px; }
+dialog::backdrop { background: #0007; }
+dialog h2 { margin: 0 0 6px; }
+dialog label { display: block; }
+textarea { display: block; width: 100%; font: inherit; padding: 8px; margin-top: 5px; resize: vertical; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+.feedback { color: #504b42; }
+.feedback:empty, [hidden] { display: none !important; }
+.prompt-main { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+.prompt-registration { padding: 16px; margin-bottom: 24px; background: #fff; border-radius: 12px; }
+.prompt-registration h2, .registered-prompts h2 { margin: 0 0 10px; font-size: 1.2rem; }
+.prompt-registration fieldset { border: 0; margin: 10px 0; padding: 0; }
+.prompt-registration label { display: inline-block; margin-right: 12px; }
+.prompt-registration #message { margin-bottom: 0; }
+.prompt-buttons { display: flex; gap: 7px; margin-left: auto; }
+.prompt-buttons button { margin-left: 0; }
+.prompt-delete { color: #8e302a; }

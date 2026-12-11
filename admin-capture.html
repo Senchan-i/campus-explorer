@@ -14,111 +14,20 @@
 
 
     <style>
-
-        body {
-            font-family: sans-serif;
-            margin: 20px;
-        }
-
-        .back-button {
-            display: inline-block;
-            margin-top: 10px;
-            margin-bottom: 10px;
-            padding: 10px 16px;
-            background-color: #666;
-            color: white;
-            text-decoration: none;
-            border-radius: 8px;
-            font-size: 16px;
-        }
-
-
-        button {
-            font-size: 18px;
-            padding: 10px 20px;
-            margin: 5px 0;
-        }
-
-
-        input,
-        textarea {
-            box-sizing: border-box;
-            width: 100%;
-            max-width: 500px;
-            font-size: 18px;
-            padding: 10px;
-            margin-top: 5px;
-        }
-
-
-        textarea {
-            min-height: 120px;
-            resize: vertical;
-        }
-
-
-        #camera {
-            width: 100%;
-            max-width: 500px;
-            display: block;
-            margin-top: 10px;
-            background-color: black;
-        }
-
-
-        #takePhotoButton {
-            width: 100%;
-            max-width: 500px;
-            font-size: 22px;
-            padding: 15px;
-            margin-top: 10px;
-        }
-
-
-        #photoPreview {
-            width: 100%;
-            max-width: 500px;
-            margin-top: 10px;
-        }
-
-
-        #registerButton {
-            width: 100%;
-            max-width: 500px;
-            font-size: 22px;
-            padding: 15px;
-            margin-top: 20px;
-        }
-
-
-        .section {
-            margin-top: 30px;
-        }
-
-
-        .input-group {
-            margin-top: 20px;
-            max-width: 500px;
-        }
-
-
-        #registerStatus {
-            font-weight: bold;
-            margin-top: 15px;
-        }
-
+        body { margin: 0; font: 16px/1.55 sans-serif; background: #f5f5f5; color: #222; }
     </style>
 
+  <link rel="stylesheet" href="admin-ui.css">
+  <script src="admin-ui.js" defer></script>
 </head>
 
 
 <body>
 
-    <h1>元写真を登録</h1>
+    <header class="admin-header"><h1>元写真を登録</h1></header>
 
-    <a href="admin.html" class="back-button">
-        ← 管理者メインへ戻る
-    </a>
+    <main class="capture-main">
+    <nav class="admin-toolbar" aria-label="ページ移動"><a class="admin-back" href="admin.html">← 管理者メインへ戻る</a></nav>
 
 
     <!-- ====================================== -->
@@ -148,7 +57,7 @@
             <span id="gamma">-</span>°
         </p>
 
-        <p id="orientationStatus"></p>
+        <p id="orientationStatus" role="status"></p>
 
     </div>
 
@@ -161,11 +70,11 @@
 
         <h2>撮影</h2>
 
-        <button id="startButton">
+        <button id="startButton" class="capture-primary">
             📷 撮影開始
         </button>
 
-        <p id="shootingStatus"></p>
+        <p id="shootingStatus" role="status"></p>
 
     </div>
 
@@ -192,7 +101,7 @@
             playsinline
         ></video>
 
-        <button id="takePhotoButton">
+        <button id="takePhotoButton" class="capture-primary">
             📸 撮影
         </button>
 
@@ -311,15 +220,17 @@
         </div>
 
 
-        <button id="registerButton">
+        <button id="registerButton" class="capture-primary">
             💾 問題として登録
         </button>
 
 
-        <p id="registerStatus"></p>
+        <p id="registerStatus" role="status"></p>
 
     </div>
 
+
+    </main>
 
     <!-- ====================================== -->
     <!-- Supabase -->
