@@ -93,8 +93,17 @@ async function openAi(fetchApi, key, path, body, stage) {
       throw new RequestError(502, `${stage}に失敗しました（OpenAI ${response.status}）。${messages[response.status] || "APIの応答を確認し、必要に応じて再試行してください。"}${id ? ` 受付ID ${id}` : ""}`);
     }
     return await response.json();
-  } catch (error) {
+    } catch (error) {
     if (error instanceof RequestError) throw error;
+
+    console.error("[OpenAI通信エラー]", {
+      stage,
+      name: error.name,
+      code: error.code,
+      causeName: error.cause?.name,
+      causeCode: error.cause?.code
+    });
+
     throw new RequestError(502, `${stage}の応答を受け取れませんでした。通信を確認してください。`);
   }
 }
