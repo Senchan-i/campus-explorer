@@ -38,6 +38,9 @@
     #zoom { max-width: 94vw; max-height: 94vh; border: 0; border-radius: 8px; }
     #zoom img { display: block; max-width: 86vw; max-height: 78vh; object-fit: contain; }
     #zoom button { margin-bottom: 8px; }
+    .auto-panel { padding: 12px; margin: 12px 0; border: 1px solid #cbd5df; border-radius: 8px; background: #f4f7fb; }
+    .auto-panel h3 { margin: 0; }
+    #autoStatus { white-space: pre-wrap; overflow-wrap: anywhere; }
     [hidden] { display: none !important; }
   </style>
   <link rel="stylesheet" href="admin-ui.css">
@@ -66,10 +69,20 @@
     <h2>出題画像</h2>
     <div id="editorCopy" hidden></div>
     <p id="progress" role="status"></p>
-    <p>同じ元写真と各枠のプロンプトをAIに渡して変換用の指示文を作り、生成した画像を対応する枠に追加してください。上へ・下へで、場所がわかりにくい画像から順に並べます。</p>
+    <div class="auto-panel">
+      <h3>APIで画像を作る</h3>
+      <p id="autoHelp">自動生成は、このPCでローカルサーバーを起動して使います。</p>
+      <div class="actions" id="autoActions" hidden>
+        <button id="autoOne" type="button">空き枠を1枚生成</button>
+        <button id="autoAll" type="button" class="primary">空き枠をすべて生成</button>
+        <button id="autoStop" type="button" hidden>この画像の保存後に停止</button>
+      </div>
+      <p id="autoStatus" role="status" hidden></p>
+    </div>
+    <p>画像を確認し、必要なら手動で差し替えたり「上へ」「下へ」で並べ直したりできます。確認が済んだら完成登録してください。</p>
     <details>
       <summary>共通プロンプトを変更</summary>
-      <p>班の共通プロンプトを使う場合は、各本文の「今回の変換」欄を <code>{今回の変換}</code> に置き換えて貼り付けてください。設定はこのブラウザに保存されます。</p>
+      <p>班の共通プロンプトを初期設定にしています。本文を変える場合も <code>{今回の変換}</code> を1か所残してください。ここにテーマと、内容変化の場合だけ難易度が入ります。設定はこのページを開いたブラウザに保存されます。</p>
       <label for="changeTemplate">内容変化用</label>
       <textarea id="changeTemplate" rows="7" spellcheck="false"></textarea>
       <label for="noChangeTemplate">内容非変化用</label>
@@ -90,6 +103,7 @@
   <img alt="">
 </dialog>
 <script src="copy-original.js"></script>
+<script src="campus-prompt-templates.js"></script>
 <script>
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
@@ -103,20 +117,8 @@ const supabaseClient =
 const bucket = supabaseClient.storage.from("problem-images");
 const draftParameter = new URLSearchParams(location.search).get("set");
 const templateMarker = "{今回の変換}";
-const templateStorageKey = "campus-explorer-common-prompts";
-const defaults = {
-  change: `大学の探索ゲーム用に、添付の元写真をもとに画像編集AIへ渡す指示文を1本作成してください。
-指定テーマに沿って、建物や周囲の素材、質感、色、細部の形を変換します。撮影方向、画角、主要な物の位置関係を維持し、元の場所を推理できる手掛かりを残してください。場所名、建物名、番号など、答えが直接わかる文字は読み取れないようにしてください。
-難易度1は元の外観や特徴がわかりやすい軽い変換、2は部分的な変換、3は主要な素材や色を変える中程度の変換、4は細部の形や質感も大きく変える変換、5は全体を大きく変えつつ構図や特徴的な位置関係を手掛かりとして残す変換です。
-出力は画像編集AIに渡す指示文だけにしてください。
-
-${templateMarker}`,
-  no_change: `大学の探索ゲーム用に、添付の元写真をもとに画像編集AIへ渡す指示文を1本作成してください。
-撮影方向、画角、構図、物の形・配置・数を維持したまま、指定テーマに沿って色調、明暗、コントラストなどの見え方を調整します。物の追加・削除・移動は行わず、新しい文字も加えないでください。
-出力は画像編集AIに渡す指示文だけにしてください。
-
-${templateMarker}`
-};
+const templateStorageKey = "campus-explorer-common-prompts-v2";
+const defaults = campusPromptTemplates;
 
 const get = id => document.getElementById(id);
 const photos = get("photos");
@@ -138,9 +140,12 @@ let revision = 0;
 let draftKey = null;
 let busy = false;
 let dirty = false;
+let autoReady = false;
+let autoRunning = false;
+let stopAfterCurrent = false;
 
 window.addEventListener("beforeunload", event => {
-  if (!dirty) return;
+  if (!dirty && !autoRunning) return;
   event.preventDefault();
   event.returnValue = "";
 });
@@ -431,6 +436,15 @@ function renderPreview(container, item) {
   container.append(label);
 }
 
+function stageImage(item, file, source) {
+  if (item.preview) URL.revokeObjectURL(item.preview);
+  item.preview = source;
+  item.file = file;
+  item.path = `set-image-${crypto.randomUUID()}.${extensions[file.type]}`;
+  item.uploadedUrl = null;
+  dirty = true;
+}
+
 async function selectImage(item, file, container) {
   status.textContent = "";
   if (!extensions[file.type]) {
@@ -444,12 +458,7 @@ async function selectImage(item, file, container) {
     const image = new Image();
     image.src = source;
     await image.decode();
-    if (item.preview) URL.revokeObjectURL(item.preview);
-    item.preview = source;
-    item.file = file;
-    item.path = `set-image-${crypto.randomUUID()}.${extensions[file.type]}`;
-    item.uploadedUrl = null;
-    dirty = true;
+    stageImage(item, file, source);
     renderPreview(container, item);
   } catch {
     URL.revokeObjectURL(source);
@@ -479,6 +488,9 @@ function updateControls() {
   for (const button of photos.querySelectorAll("button")) button.disabled = busy;
   saveDraft.disabled = busy || items.length !== 12 || !dirty;
   publish.disabled = busy || chosen !== 12 || items.length !== 12;
+  get("autoOne").disabled = busy || chosen >= 12;
+  get("autoAll").disabled = busy || chosen >= 12;
+  for (const field of Object.values(templateFields)) field.readOnly = autoRunning;
   [...slots.children].forEach((article, index) => {
     article.querySelector("input").disabled = busy;
     article.querySelector(".up").disabled = busy || index === 0;
@@ -500,56 +512,60 @@ async function uploadImage(item) {
   item.uploadedUrl = bucket.getPublicUrl(item.path).data.publicUrl;
 }
 
+async function persistSet(finalize) {
+  for (const [index, item] of items.entries()) {
+    if (!item.file || item.uploadedUrl) continue;
+    status.textContent = `${index + 1}枚目の画像をアップロード中…`;
+    try {
+      await uploadImage(item);
+    } catch (error) {
+      throw new Error(`${index + 1}枚目のアップロードに失敗しました。${showSupabaseError(error)}`);
+    }
+  }
+  status.textContent = "セットを保存中…";
+  const { data, error } = await supabaseClient.rpc("save_campus_question_set", {
+    p_set_id: setId,
+    p_problem_id: problemId,
+    p_draft_key: draftKey,
+    p_revision: revision,
+    p_items: items.map(item => ({
+      prompt_id: item.prompt_id,
+      difficulty: item.difficulty,
+      image_type: item.image_type,
+      image_url: item.uploadedUrl || item.image_url
+    })),
+    p_publish: finalize
+  });
+  if (error) throw error;
+  const saved = data?.[0];
+  if (!saved) throw new Error("保存結果を取得できませんでした。");
+  setId = saved.saved_id;
+  revision = saved.saved_revision;
+  dirty = false;
+  if (finalize) {
+    location.replace("set-list.html?registered=" + encodeURIComponent(setId));
+    return;
+  }
+  history.replaceState(null, "", "set-create.html?set=" + encodeURIComponent(setId));
+  generateButton.parentElement.hidden = true;
+  for (const item of items) {
+    if (item.preview) URL.revokeObjectURL(item.preview);
+    item.image_url = item.uploadedUrl || item.image_url;
+    item.file = null;
+    item.preview = null;
+    item.uploadedUrl = null;
+  }
+  renderPhotos();
+  renderItems();
+  status.textContent = "下書きを保存しました。セット一覧から作業を再開できます。";
+}
+
 async function saveSet(finalize) {
   if (busy || items.length !== 12 || (finalize && items.some(item => !item.file && !item.image_url))) return;
   busy = true;
   updateControls();
   try {
-    for (const [index, item] of items.entries()) {
-      if (!item.file || item.uploadedUrl) continue;
-      status.textContent = `${index + 1}枚目の画像をアップロード中…`;
-      try {
-        await uploadImage(item);
-      } catch (error) {
-        throw new Error(`${index + 1}枚目のアップロードに失敗しました。${showSupabaseError(error)}`);
-      }
-    }
-    status.textContent = "セットを保存中…";
-    const { data, error } = await supabaseClient.rpc("save_campus_question_set", {
-      p_set_id: setId,
-      p_problem_id: problemId,
-      p_draft_key: draftKey,
-      p_revision: revision,
-      p_items: items.map(item => ({
-        prompt_id: item.prompt_id,
-        difficulty: item.difficulty,
-        image_type: item.image_type,
-        image_url: item.uploadedUrl || item.image_url
-      })),
-      p_publish: finalize
-    });
-    if (error) throw error;
-    const saved = data?.[0];
-    if (!saved) throw new Error("保存結果を取得できませんでした。");
-    setId = saved.saved_id;
-    revision = saved.saved_revision;
-    dirty = false;
-    if (finalize) {
-      location.replace("set-list.html?registered=" + encodeURIComponent(setId));
-      return;
-    }
-    history.replaceState(null, "", "set-create.html?set=" + encodeURIComponent(setId));
-    generateButton.parentElement.hidden = true;
-    for (const item of items) {
-      if (item.preview) URL.revokeObjectURL(item.preview);
-      item.image_url = item.uploadedUrl || item.image_url;
-      item.file = null;
-      item.preview = null;
-      item.uploadedUrl = null;
-    }
-    renderPhotos();
-    renderItems();
-    status.textContent = "下書きを保存しました。セット一覧から作業を再開できます。";
+    await persistSet(finalize);
   } catch (error) {
     status.textContent = `保存できませんでした。${showSupabaseError(error)}`;
   } finally {
@@ -558,11 +574,120 @@ async function saveSet(finalize) {
   }
 }
 
+function setAutoStatus(message) {
+  const display = get("autoStatus");
+  display.hidden = !message;
+  display.textContent = message;
+}
+
+async function checkImageApi() {
+  if (location.origin !== "http://127.0.0.1:8766") return;
+  try {
+    const response = await fetch("/api/campus-image-status", { signal: AbortSignal.timeout(3000) });
+    if (!response.ok || !(await response.json()).ready) return;
+    autoReady = true;
+    get("autoActions").hidden = false;
+    get("autoHelp").textContent = "元写真と共通プロンプトをOpenAI APIで処理し、1枚ずつ下書きへ保存します。API使用料がかかります。まずは1枚でお試しください。";
+    updateControls();
+  } catch {
+    setAutoStatus("ローカルサーバーの起動を確認してください。");
+  }
+}
+
+async function prepareOriginal(imageUrl) {
+  const response = await fetch(imageUrl, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error("Supabaseから元写真を読み込めませんでした。");
+  const url = URL.createObjectURL(await response.blob());
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    const scale = Math.min(1, 1600 / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    canvas.getContext("2d", { alpha: false }).drawImage(image, 0, 0, canvas.width, canvas.height);
+    return { image: canvas.toDataURL("image/jpeg", .91), width, height };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function runAutomaticGeneration(limit) {
+  if (!autoReady || busy || items.length !== 12) return;
+  const targets = items.filter(item => !item.image_url && !item.file).slice(0, limit);
+  if (!targets.length) return;
+  if (targets.some(item => templateFields[item.image_type].value.split(templateMarker).length !== 2)) {
+    setAutoStatus("共通プロンプトに {今回の変換} を1か所入れてください。");
+    return;
+  }
+  if (targets.length > 1 && !window.confirm(`空き枠の画像を${targets.length}枚生成します。1枚ごとに編集指示と画像のAPI使用料がかかります。実行しますか？`)) return;
+
+  busy = autoRunning = true;
+  stopAfterCurrent = false;
+  get("autoStop").hidden = false;
+  get("autoStop").disabled = false;
+  updateControls();
+  let finished = 0;
+  try {
+    setAutoStatus("元写真を読み込んでいます…");
+    const selected = problems.find(problem => String(problem.id) === problemId);
+    const original = await prepareOriginal(selected.image_url);
+    // Reserve the set before starting billable calls, and retry any pending upload first.
+    if (dirty || setId === null) await persistSet(false);
+    for (const item of targets) {
+      if (stopAfterCurrent) break;
+      const position = items.indexOf(item) + 1;
+      setAutoStatus(`${position}枠目（今回 ${finished + 1}/${targets.length}枚）\n編集指示を作り、画像を加工中です…`);
+      const response = await fetch("/api/campus-image-edit", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...original, prompt: promptText(item) })
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || `${position}枠目の画像を生成できませんでした。`);
+      }
+      const file = new File([await response.blob()], `API-generated-${position}.jpg`, { type: "image/jpeg" });
+      const preview = URL.createObjectURL(file);
+      try {
+        const image = new Image();
+        image.src = preview;
+        await image.decode();
+      } catch {
+        URL.revokeObjectURL(preview);
+        throw new Error("加工済み画像を開けませんでした。");
+      }
+      stageImage(item, file, preview);
+      renderPreview(slots.children[position - 1].querySelector(".imagePreview"), item);
+      setAutoStatus(`${position}枠目を下書きに保存中…`);
+      await persistSet(false);
+      finished++;
+    }
+    setAutoStatus(`${finished}枚を下書きに保存しました。${stopAfterCurrent ? "空いている枠から再開できます。" : "生成画像を確認してください。"}`);
+  } catch (error) {
+    setAutoStatus(`今回保存した画像は${finished}枚です。処理を停止しました。\n${showSupabaseError(error)}${items.some(item => item.file) ? "\n画面に残っている画像は「下書きを保存」で再保存できます。" : ""}`);
+  } finally {
+    busy = autoRunning = false;
+    get("autoStop").hidden = true;
+    updateControls();
+  }
+}
+
 generateButton.addEventListener("click", generateSet);
 saveDraft.addEventListener("click", () => saveSet(false));
 publish.addEventListener("click", () => saveSet(true));
+get("autoOne").addEventListener("click", () => runAutomaticGeneration(1));
+get("autoAll").addEventListener("click", () => runAutomaticGeneration(12));
+get("autoStop").addEventListener("click", () => {
+  stopAfterCurrent = true;
+  get("autoStop").disabled = true;
+  setAutoStatus("処理中の画像を保存したところで停止します。");
+});
 restoreTemplates();
 loadData();
+checkImageApi();
 </script>
 </body>
 </html>
