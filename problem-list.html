@@ -19,11 +19,22 @@
     .primary { border-color: #222; background: #222; color: #fff; }
     .delete { color: #8e302a; }
     .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr)); gap: 10px; }
-    .tile { min-width: 0; display: grid; align-content: start; gap: 5px; padding: 8px; text-align: left; overflow-wrap: anywhere; }
+    .gallery-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .gallery-tools label { display: inline; margin: 0; }
+    .gallery-tools select { min-height: 44px; padding: 6px 9px; border: 1px solid #aaa; border-radius: 8px; background: #fff; color: #222; font: inherit; }
+    .bulk-tools { margin: 10px 0; padding: 10px; background: #fff; border-radius: 8px; }
+    .photo-card { position: relative; min-width: 0; }
+    .tile { width: 100%; min-width: 0; display: grid; align-content: start; gap: 5px; padding: 8px; text-align: left; overflow-wrap: anywhere; }
     .tile:hover { border-color: #234b77; background: #edf4ff; }
     .thumbnail { position: relative; display: grid; width: 100%; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; border-radius: 5px; background: #eee; color: #555; font-size: .78rem; }
     .thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
     .tile small { color: #555; }
+    .tile [hidden] { display: none; }
+    .tile-marks { font-size: 1rem; color: #8e302a; }
+    .photo-card[data-selected="true"] .tile { border-color: #234b77; outline: 2px solid #234b77; background: #edf4ff; }
+    input.photo-checkbox { position: absolute; top: 7px; left: 7px; width: 28px; height: 28px; margin: 0; accent-color: #234b77; }
+    .marks { margin: 10px 0; }
+    .mark-button[aria-pressed="true"] { border-color: #8e302a; background: #fff0ed; color: #782b25; font-weight: 700; }
     .notice { overflow-wrap: anywhere; }
     .notice:empty { display: none; }
     dialog { width: min(640px, calc(100% - 24px)); max-height: 92vh; padding: 16px; border: 0; border-radius: 12px; color: #222; }
@@ -53,6 +64,24 @@
     <a class="admin-back" href="admin.html">← 管理者メインへ戻る</a>
     <a id="captureLink" href="admin-capture.html">新しく画像を撮る</a>
   </nav>
+  <div class="gallery-tools">
+    <label for="markFilter">表示</label>
+    <select id="markFilter" disabled>
+      <option value="all">すべて</option>
+      <option value="marked">お気に入り（星またはハート）</option>
+      <option value="star">星付き</option>
+      <option value="heart">ハート付き</option>
+      <option value="unmarked">マークなし</option>
+    </select>
+    <button id="startSelection" type="button" disabled>まとめて選択</button>
+  </div>
+  <div id="bulkTools" class="actions bulk-tools" hidden>
+    <button id="selectVisible" type="button">表示中をすべて選択</button>
+    <button id="clearSelection" type="button">選択を解除</button>
+    <button id="deleteSelected" type="button" class="delete">選択した画像を削除</button>
+    <button id="endSelection" type="button">選択モードを終了</button>
+    <span id="selectionCount" role="status"></span>
+  </div>
   <p id="status" class="notice" role="status">読み込み中…</p>
   <div id="cleanup"></div>
   <div id="gallery" class="gallery" aria-label="登録済みの元写真"></div>
@@ -66,6 +95,10 @@
   <a id="originalLink" target="_blank" rel="noopener" aria-label="元写真を別タブで開く">
     <img id="detailImage" class="detail-image" alt="元写真">
   </a>
+  <div class="actions marks" role="group" aria-label="お気に入り">
+    <button id="toggleStar" type="button" class="mark-button" aria-pressed="false">☆ 星</button>
+    <button id="toggleHeart" type="button" class="mark-button" aria-pressed="false">♡ ハート</button>
+  </div>
   <div id="copyPhoto" class="detail-copy"></div>
   <details id="photoInfo">
     <summary>撮影情報</summary>
@@ -100,6 +133,31 @@ const detailStatus = get("detailStatus");
 
 let selected = null;
 let busy = false;
+let selectionMode = false;
+const cards = new Map();
+const picked = new Set();
+const markKey = `campus-photo-marks-v1:${SUPABASE_URL}`;
+let marks = readMarks();
+
+function readMarks() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(markKey) ?? "[]");
+    return new Map(entries.filter(entry => Array.isArray(entry) &&
+      typeof entry[0] === "string" && [1, 2, 3].includes(entry[1])));
+  } catch {
+    return new Map();
+  }
+}
+
+function writeMarks(next) {
+  try {
+    localStorage.setItem(markKey, JSON.stringify([...next]));
+    marks = next;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function photoName(problem) {
   return problem.place_name || "場所名未設定";
@@ -126,19 +184,69 @@ async function loadProblems() {
       problems.push(...data);
       if (data.length < pageSize) break;
     }
-    gallery.replaceChildren(...problems.map(createTile));
-    showListStatus();
+    for (const problem of problems) {
+      const card = createTile(problem);
+      cards.set(String(problem.id), card);
+      gallery.append(card.wrapper);
+    }
+    applyFilter();
+    get("markFilter").disabled = false;
+    refreshSelection();
   } catch {
     status.textContent = "画像一覧を読み込めませんでした。通信とSupabaseの設定を確認してください。";
   }
 }
 
-function showListStatus(message = "") {
-  const count = gallery.childElementCount;
-  status.textContent = message || (count ? `${count}件の元写真` : "まだ画像が登録されていません。");
+function applyFilter() {
+  const filter = get("markFilter").value || "all";
+  let visible = 0;
+  for (const [id, card] of cards) {
+    const value = marks.get(id) ?? 0;
+    card.wrapper.hidden = !({
+      marked: value !== 0,
+      star: (value & 1) !== 0,
+      heart: (value & 2) !== 0,
+      unmarked: value === 0,
+      all: true
+    }[filter]);
+    visible += Number(!card.wrapper.hidden);
+    card.marker.textContent = [value & 1 ? "★" : "", value & 2 ? "♥" : ""].filter(Boolean).join(" ");
+    card.marker.hidden = value === 0;
+  }
+  status.textContent = visible ? `${visible}件の元写真`
+    : cards.size ? "この条件に一致する画像はありません。" : "まだ画像が登録されていません。";
+}
+
+function refreshSelection() {
+  get("bulkTools").hidden = !selectionMode;
+  get("startSelection").hidden = selectionMode;
+  get("startSelection").disabled = busy || ![...cards.values()].some(card => !card.wrapper.hidden);
+  get("markFilter").disabled = busy || selectionMode;
+  get("deleteSelected").disabled = busy || picked.size === 0;
+  get("clearSelection").disabled = busy || picked.size === 0;
+  get("selectVisible").disabled = busy;
+  get("endSelection").disabled = busy;
+  get("selectionCount").textContent = selectionMode ? `${picked.size}件選択中` : "";
+  for (const [id, card] of cards) {
+    card.check.hidden = !selectionMode;
+    card.check.disabled = busy;
+    card.tile.disabled = busy && selectionMode;
+    card.check.checked = picked.has(id);
+    card.wrapper.dataset.selected = String(picked.has(id));
+  }
+}
+
+function pickPhoto(id, checked) {
+  if (busy) return;
+  if (checked) picked.add(id);
+  else picked.delete(id);
+  refreshSelection();
 }
 
 function createTile(problem) {
+  const id = String(problem.id);
+  const wrapper = document.createElement("div");
+  wrapper.className = "photo-card";
   const tile = document.createElement("button");
   tile.type = "button";
   tile.className = "tile";
@@ -160,9 +268,22 @@ function createTile(problem) {
   name.textContent = photoName(problem);
   const code = document.createElement("small");
   code.textContent = problem.photo_id || "";
-  tile.append(thumbnail, name, code);
-  tile.addEventListener("click", () => openPhoto(problem, tile, name));
-  return tile;
+  const marker = document.createElement("span");
+  marker.className = "tile-marks";
+  marker.hidden = true;
+  tile.append(thumbnail, name, code, marker);
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.className = "photo-checkbox";
+  check.setAttribute("aria-label", `${photoName(problem)} ${problem.photo_id || ""}を選択`);
+  check.hidden = true;
+  check.addEventListener("change", () => pickPhoto(id, check.checked));
+  tile.addEventListener("click", () => {
+    if (selectionMode) pickPhoto(id, !picked.has(id));
+    else openPhoto(problem, tile, name);
+  });
+  wrapper.append(tile, check);
+  return { problem, wrapper, tile, check, marker };
 }
 
 function openPhoto(problem, tile, name) {
@@ -197,13 +318,45 @@ function openPhoto(problem, tile, name) {
     metadata.append(term, description);
   }
   detailStatus.textContent = "";
+  updateMarkButtons();
   detail.showModal();
+}
+
+function updateMarkButtons() {
+  const value = marks.get(String(selected.problem.id)) ?? 0;
+  for (const [id, bit, on, off] of [
+    ["toggleStar", 1, "★ 星", "☆ 星"],
+    ["toggleHeart", 2, "♥ ハート", "♡ ハート"]
+  ]) {
+    const button = get(id);
+    const marked = Boolean(value & bit);
+    button.setAttribute("aria-pressed", String(marked));
+    button.textContent = marked ? on : off;
+  }
+}
+
+function toggleMark(bit) {
+  if (busy || !selected) return;
+  const id = String(selected.problem.id);
+  const next = readMarks();
+  const value = (next.get(id) ?? 0) ^ bit;
+  if (value) next.set(id, value);
+  else next.delete(id);
+  if (!writeMarks(next)) {
+    detailStatus.textContent = "お気に入りを保存できませんでした。ブラウザーの保存設定を確認してください。";
+    return;
+  }
+  updateMarkButtons();
+  applyFilter();
+  refreshSelection();
+  detailStatus.textContent = value & bit ? "お気に入りに登録しました。" : "お気に入りを解除しました。";
 }
 
 function setBusy(value) {
   busy = value;
-  for (const id of ["closeDetail", "savePhoto", "deletePhoto"]) get(id).disabled = value;
+  for (const id of ["closeDetail", "savePhoto", "deletePhoto", "toggleStar", "toggleHeart"]) get(id).disabled = value;
   for (const id of ["placeName", "description"]) get(id).readOnly = value;
+  refreshSelection();
 }
 
 get("photoForm").addEventListener("submit", async event => {
@@ -255,7 +408,7 @@ function showCleanupRetry(path) {
     try {
       await removeStoredPhoto(path);
       row.remove();
-      showListStatus("画像ファイルも削除しました。");
+      status.textContent = "画像ファイルも削除しました。";
     } catch {
       message.textContent = `画像ファイル ${path} の削除を確認できませんでした。SupabaseのStorageで確認してください。`;
     } finally {
@@ -267,54 +420,125 @@ function showCleanupRetry(path) {
   get("cleanup").append(row);
 }
 
-get("deletePhoto").addEventListener("click", async () => {
-  if (busy || !selected) return;
-  const { problem, tile } = selected;
-  if (!window.confirm(`「${photoName(problem)}」の画像を削除しますか？`)) return;
-  setBusy(true);
-  detailStatus.textContent = "セットでの使用状況を確認中…";
+async function deleteProblem(problem) {
+  const id = String(problem.id);
   try {
     const { data: sets, error: checkError } = await supabaseClient.from("question_sets")
-      .select("id").eq("problem_id", String(problem.id)).limit(1);
+      .select("id").eq("problem_id", id).limit(1);
     if (checkError) throw checkError;
-    if (sets.length) {
-      detailStatus.textContent = "セットで使用中の元写真です。セット一覧で確認してください。";
-      return;
-    }
-    detailStatus.textContent = "削除中…";
+    if (sets.length) return "used";
+
     const { data, error } = await supabaseClient.from("problems").delete()
       .eq("id", problem.id).select("id, photo_id, image_url").maybeSingle();
     if (error) throw error;
-    if (!data) {
-      detailStatus.textContent = "削除を確認できませんでした。画像一覧を開き直し、Supabaseの削除権限を確認してください。";
-      return;
-    }
-    let message = "画像の登録を削除しました。";
+    if (!data) return "failed";
+
+    const card = cards.get(id);
+    card.wrapper.remove();
+    cards.delete(id);
+    picked.delete(id);
+    const next = readMarks();
+    if (next.delete(id)) writeMarks(next);
+    marks.delete(id);
     const path = storedPhotoPath(data);
     if (path) {
       try {
         await removeStoredPhoto(path);
-        message = "画像を削除しました。";
       } catch {
         showCleanupRetry(path);
+        return "storagePending";
       }
     }
-    const next = tile.nextElementSibling || tile.previousElementSibling || get("captureLink");
-    detail.close();
-    tile.remove();
-    next.focus();
-    selected = null;
-    showListStatus(message);
+    return "deleted";
   } catch (error) {
-    detailStatus.textContent = error?.code === "23503"
-      ? "セットで使用中の元写真です。セット一覧で確認してください。"
-      : "削除できませんでした。通信とSupabaseの削除権限を確認してください。";
+    return error?.code === "23503" ? "used" : "failed";
+  }
+}
+
+const usedMessage = "セットで使用中の元写真です。セット一覧で確認してください。";
+const failedMessage = "削除を確認できませんでした。通信とSupabaseの削除権限を確認してください。";
+
+get("deletePhoto").addEventListener("click", async () => {
+  if (busy || !selected) return;
+  const { problem } = selected;
+  if (!window.confirm(`「${photoName(problem)}」の画像を削除しますか？`)) return;
+  setBusy(true);
+  detailStatus.textContent = "セットでの使用状況を確認して削除しています…";
+  try {
+    const result = await deleteProblem(problem);
+    if (result === "used" || result === "failed") {
+      detailStatus.textContent = result === "used" ? usedMessage : failedMessage;
+      return;
+    }
+    detail.close();
+    selected = null;
+    applyFilter();
+    const next = [...cards.values()].find(card => !card.wrapper.hidden);
+    (next?.tile ?? get("captureLink")).focus();
+    status.textContent = result === "deleted" ? "画像を削除しました。" : "画像の登録を削除しました。";
   } finally {
     setBusy(false);
   }
 });
 
-get("closeDetail").addEventListener("click", () => detail.close());
+get("startSelection").addEventListener("click", () => {
+  selectionMode = true;
+  refreshSelection();
+  get("selectVisible").focus();
+});
+get("selectVisible").addEventListener("click", () => {
+  for (const [id, card] of cards) {
+    if (!card.wrapper.hidden) picked.add(id);
+  }
+  refreshSelection();
+});
+get("clearSelection").addEventListener("click", () => {
+  picked.clear();
+  refreshSelection();
+  get("selectVisible").focus();
+});
+get("endSelection").addEventListener("click", () => {
+  selectionMode = false;
+  picked.clear();
+  refreshSelection();
+  get("markFilter").focus();
+});
+
+get("deleteSelected").addEventListener("click", async () => {
+  if (busy || !picked.size) return;
+  const ids = [...picked];
+  if (!window.confirm(`選択した${ids.length}件の画像を削除しますか？`)) return;
+  setBusy(true);
+  const counts = { deleted: 0, storagePending: 0, used: 0, failed: 0 };
+  try {
+    for (const [index, id] of ids.entries()) {
+      status.textContent = `削除処理中（${index + 1}/${ids.length}件）…`;
+      const result = await deleteProblem(cards.get(id).problem);
+      counts[result]++;
+    }
+    applyFilter();
+    if (!picked.size) selectionMode = false;
+    const messages = [`${counts.deleted}件を削除しました。`];
+    if (counts.storagePending) messages.push(`${counts.storagePending}件は画像の登録を削除しました。ファイルは下のボタンから再試行できます。`);
+    if (counts.used) messages.push(`セットで使用中の${counts.used}件は残しました。`);
+    if (counts.failed) messages.push(`${counts.failed}件は削除を確認できませんでした。`);
+    status.textContent = messages.join(" ");
+  } finally {
+    setBusy(false);
+    (selectionMode ? get("endSelection") : get("markFilter")).focus();
+  }
+});
+
+get("markFilter").addEventListener("change", () => {
+  applyFilter();
+  refreshSelection();
+});
+get("toggleStar").addEventListener("click", () => toggleMark(1));
+get("toggleHeart").addEventListener("click", () => toggleMark(2));
+get("closeDetail").addEventListener("click", () => {
+  detail.close();
+  if (selected && cards.get(String(selected.problem.id))?.wrapper.hidden) get("markFilter").focus();
+});
 detail.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
 loadProblems();
 </script>
