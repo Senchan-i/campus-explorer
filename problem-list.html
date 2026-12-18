@@ -2,271 +2,321 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
-
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>画像一覧</title>
-
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
-  <style>
-    body {
-      margin: 0;
-      font-family: sans-serif;
-      background: #f5f5f5;
-    }
-
-    header {
-      background: #222;
-      color: white;
-      padding: 20px;
-      text-align: center;
-    }
-
-    main {
-      max-width: 800px;
-      margin: 30px auto;
-      padding: 0 20px;
-    }
-
-    .problem {
-      background: white;
-      padding: 20px;
-      margin-bottom: 20px;
-      border-radius: 12px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    }
-
-    .problem img {
-      width: 100%;
-      max-height: 400px;
-      object-fit: contain;
-      border-radius: 8px;
-      background: #eee;
-    }
-
-    .info {
-      margin-top: 15px;
-      line-height: 1.7;
-    }
-
-    textarea {
-      width: 100%;
-      box-sizing: border-box;
-      min-height: 80px;
-      margin-top: 5px;
-      padding: 10px;
-      font-size: 15px;
-    }
-
-    input {
-      width: 100%;
-      box-sizing: border-box;
-      padding: 10px;
-      font-size: 15px;
-    }
-
-    .save {
-      margin-top: 10px;
-      padding: 10px 16px;
-      border: none;
-      border-radius: 8px;
-      background: #222;
-      color: white;
-      cursor: pointer;
-    }
-  </style>
   <link rel="stylesheet" href="admin-ui.css">
   <script src="admin-ui.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #f5f5f5; color: #222; font: 16px/1.55 sans-serif; }
+    main { max-width: 980px; margin: 24px auto; padding: 0 16px 24px; }
+    a { color: #234b77; }
+    button { font: inherit; padding: 8px 13px; min-height: 44px; border: 1px solid #aaa; border-radius: 8px; background: #fff; color: #222; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    button:focus-visible, a:focus-visible { outline: 2px solid #234b77; outline-offset: 3px; }
+    .primary { border-color: #222; background: #222; color: #fff; }
+    .delete { color: #8e302a; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr)); gap: 10px; }
+    .tile { min-width: 0; display: grid; align-content: start; gap: 5px; padding: 8px; text-align: left; overflow-wrap: anywhere; }
+    .tile:hover { border-color: #234b77; background: #edf4ff; }
+    .thumbnail { position: relative; display: grid; width: 100%; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; border-radius: 5px; background: #eee; color: #555; font-size: .78rem; }
+    .thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .tile small { color: #555; }
+    .notice { overflow-wrap: anywhere; }
+    .notice:empty { display: none; }
+    dialog { width: min(640px, calc(100% - 24px)); max-height: 92vh; padding: 16px; border: 0; border-radius: 12px; color: #222; }
+    dialog::backdrop { background: #0008; }
+    .dialog-head, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .dialog-head { justify-content: space-between; margin-bottom: 10px; }
+    .dialog-head h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+    .detail-image { width: 100%; max-height: 52vh; display: block; object-fit: contain; background: #eee; border-radius: 8px; }
+    .detail-copy { margin-top: 8px; }
+    details { margin: 12px 0; }
+    summary { cursor: pointer; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; font-size: .875rem; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    label { display: block; margin-top: 10px; font-weight: 600; }
+    input, textarea { width: 100%; margin-top: 4px; padding: 8px; border: 1px solid #aaa; border-radius: 7px; font: inherit; }
+    textarea { min-height: 80px; resize: vertical; }
+    form .actions { margin-top: 10px; }
+    @media (max-width: 380px) {
+      .gallery { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    }
+  </style>
 </head>
-
 <body>
-
-<header class="admin-header">
-  <h1>画像一覧</h1>
-</header>
-
+<header class="admin-header"><h1>画像一覧</h1></header>
 <main>
-
-  <nav class="admin-toolbar" aria-label="ページ移動"><a class="admin-back" href="admin.html">← 管理者メインへ戻る</a></nav>
-
-  <div id="list">
-    読み込み中...
-  </div>
-
+  <nav class="admin-toolbar" aria-label="ページ移動">
+    <a class="admin-back" href="admin.html">← 管理者メインへ戻る</a>
+    <a id="captureLink" href="admin-capture.html">新しく画像を撮る</a>
+  </nav>
+  <p id="status" class="notice" role="status">読み込み中…</p>
+  <div id="cleanup"></div>
+  <div id="gallery" class="gallery" aria-label="登録済みの元写真"></div>
 </main>
+
+<dialog id="detail" aria-labelledby="detailTitle">
+  <header class="dialog-head">
+    <h2 id="detailTitle"></h2>
+    <button id="closeDetail" type="button" autofocus>閉じる</button>
+  </header>
+  <a id="originalLink" target="_blank" rel="noopener" aria-label="元写真を別タブで開く">
+    <img id="detailImage" class="detail-image" alt="元写真">
+  </a>
+  <div id="copyPhoto" class="detail-copy"></div>
+  <details id="photoInfo">
+    <summary>撮影情報</summary>
+    <dl id="metadata"></dl>
+  </details>
+  <form id="photoForm">
+    <label for="placeName">場所名</label>
+    <input id="placeName" type="text">
+    <label for="description">紹介文</label>
+    <textarea id="description"></textarea>
+    <div class="actions">
+      <button id="savePhoto" class="primary" type="submit">保存</button>
+      <button id="deletePhoto" class="delete" type="button">画像を削除</button>
+    </div>
+    <p id="detailStatus" class="notice" role="status"></p>
+  </form>
+</dialog>
 
 <script src="copy-original.js"></script>
 <script>
+"use strict";
 
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
+const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const bucketName = "problem-images";
+const get = id => document.getElementById(id);
+const gallery = get("gallery");
+const status = get("status");
+const detail = get("detail");
+const detailStatus = get("detailStatus");
 
-const supabaseClient =
-  supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
-  );
+let selected = null;
+let busy = false;
 
+function photoName(problem) {
+  return problem.place_name || "場所名未設定";
+}
+
+function photoURL(problem) {
+  try {
+    const url = new URL(problem.image_url);
+    return ["https:", "http:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
 
 async function loadProblems() {
-
-  const list =
-    document.getElementById("list");
-
-  const { data, error } =
-    await supabaseClient
-      .from("problems")
-      .select("*")
-      .order("created_at", {
-        ascending: false
-      });
-
-  if (error) {
-    console.error(error);
-    list.textContent =
-      "読み込みに失敗しました。";
-    return;
-  }
-
-  if (!data || data.length === 0) {
-    list.textContent =
-      "まだ画像が登録されていません。";
-    return;
-  }
-
-  list.innerHTML = "";
-
-  data.forEach(problem => {
-
-    const card =
-      document.createElement("div");
-
-    card.className = "problem";
-
-    card.innerHTML = `
-
-      <img
-        alt="元写真">
-      <div class="originalCopy"></div>
-
-      <div class="info">
-
-        <p>
-          <strong>写真ID：</strong>
-          ${escapeHtml(String(problem.photo_id ?? ""))}
-        </p>
-
-        <p>
-          <strong>撮影位置：</strong><br>
-          緯度：${problem.latitude ?? "-"}<br>
-          経度：${problem.longitude ?? "-"}
-        </p>
-
-        <p>
-          <strong>GPS精度：</strong>
-          ${problem.gps_accuracy ?? "-"}
-        </p>
-
-        <p>
-          <strong>カメラ情報：</strong><br>
-          α：${problem.alpha ?? "-"}<br>
-          β：${problem.beta ?? "-"}<br>
-          γ：${problem.gamma ?? "-"}
-        </p>
-
-        <label>
-          場所名
-          <input
-            id="place-${problem.id}"
-            value="${escapeAttribute(problem.place_name ?? "")}">
-        </label>
-
-        <br>
-
-        <label>
-          紹介文
-          <textarea
-            id="description-${problem.id}">${escapeHtml(problem.description ?? "")}</textarea>
-        </label>
-
-        <button
-          class="save"
-          onclick="saveProblem('${problem.id}')">
-          保存
-        </button>
-
-      </div>
-    `;
-
-    const image = card.querySelector("img");
-    if (problem.image_url) {
-      image.src = problem.image_url;
-      card.querySelector(".originalCopy").append(createOriginalCopy(problem.image_url));
-    } else {
-      image.hidden = true;
+  try {
+    const pageSize = 100;
+    const problems = [];
+    for (let start = 0; ; start += pageSize) {
+      const { data, error } = await supabaseClient.from("problems").select("*")
+        .order("created_at", { ascending: false }).order("id", { ascending: false })
+        .range(start, start + pageSize - 1);
+      if (error) throw error;
+      problems.push(...data);
+      if (data.length < pageSize) break;
     }
-    list.appendChild(card);
-  });
-}
-
-
-async function saveProblem(id) {
-
-  const placeName =
-    document.getElementById(
-      `place-${id}`
-    ).value;
-
-  const description =
-    document.getElementById(
-      `description-${id}`
-    ).value;
-
-  const { error } =
-    await supabaseClient
-      .from("problems")
-      .update({
-        place_name: placeName,
-        description: description
-      })
-      .eq("id", id);
-
-  if (error) {
-    console.error(error);
-    alert("保存に失敗しました。");
-    return;
+    gallery.replaceChildren(...problems.map(createTile));
+    showListStatus();
+  } catch {
+    status.textContent = "画像一覧を読み込めませんでした。通信とSupabaseの設定を確認してください。";
   }
-
-  alert("保存しました！");
 }
 
-
-function escapeHtml(text) {
-
-  const div =
-    document.createElement("div");
-
-  div.textContent = text;
-
-  return div.innerHTML;
+function showListStatus(message = "") {
+  const count = gallery.childElementCount;
+  status.textContent = message || (count ? `${count}件の元写真` : "まだ画像が登録されていません。");
 }
 
-
-function escapeAttribute(text) {
-
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+function createTile(problem) {
+  const tile = document.createElement("button");
+  tile.type = "button";
+  tile.className = "tile";
+  const thumbnail = document.createElement("span");
+  thumbnail.className = "thumbnail";
+  const url = photoURL(problem);
+  if (url) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.addEventListener("error", () => { thumbnail.textContent = "画像を表示できません"; });
+    image.src = url;
+    thumbnail.append(image);
+  } else {
+    thumbnail.textContent = "画像なし";
+  }
+  const name = document.createElement("strong");
+  name.textContent = photoName(problem);
+  const code = document.createElement("small");
+  code.textContent = problem.photo_id || "";
+  tile.append(thumbnail, name, code);
+  tile.addEventListener("click", () => openPhoto(problem, tile, name));
+  return tile;
 }
 
+function openPhoto(problem, tile, name) {
+  selected = { problem, tile, name };
+  get("detailTitle").textContent = photoName(problem);
+  get("placeName").value = problem.place_name ?? "";
+  get("description").value = problem.description ?? "";
+  get("photoInfo").open = false;
+  const url = photoURL(problem);
+  const link = get("originalLink");
+  link.hidden = !url;
+  get("copyPhoto").replaceChildren();
+  if (url) {
+    link.href = url;
+    get("detailImage").src = url;
+    get("copyPhoto").append(createOriginalCopy(url));
+  } else {
+    link.removeAttribute("href");
+    get("detailImage").removeAttribute("src");
+  }
+  const metadata = get("metadata");
+  metadata.replaceChildren();
+  for (const [label, value] of [
+    ["写真ID", problem.photo_id], ["緯度", problem.latitude], ["経度", problem.longitude],
+    ["GPS精度", problem.gps_accuracy], ["方位（α）", problem.alpha],
+    ["上下角度（β）", problem.beta], ["左右の傾き（γ）", problem.gamma]
+  ]) {
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = value ?? "—";
+    metadata.append(term, description);
+  }
+  detailStatus.textContent = "";
+  detail.showModal();
+}
 
+function setBusy(value) {
+  busy = value;
+  for (const id of ["closeDetail", "savePhoto", "deletePhoto"]) get(id).disabled = value;
+  for (const id of ["placeName", "description"]) get(id).readOnly = value;
+}
+
+get("photoForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (busy || !selected) return;
+  const { problem, name } = selected;
+  const changes = { place_name: get("placeName").value, description: get("description").value };
+  setBusy(true);
+  detailStatus.textContent = "保存中…";
+  try {
+    const { data, error } = await supabaseClient.from("problems").update(changes)
+      .eq("id", problem.id).select("id").maybeSingle();
+    if (error || !data) throw error || new Error();
+    Object.assign(problem, changes);
+    name.textContent = photoName(problem);
+    get("detailTitle").textContent = name.textContent;
+    detailStatus.textContent = "保存しました。";
+  } catch {
+    detailStatus.textContent = "保存できませんでした。通信とSupabaseの更新権限を確認してください。";
+  } finally {
+    setBusy(false);
+  }
+});
+
+function storedPhotoPath(problem) {
+  const url = photoURL(problem);
+  const expectedName = `${problem.photo_id}.jpg`;
+  if (!url || typeof problem.photo_id !== "string" ||
+      !/^[A-Za-z0-9_-]+\.jpg$/.test(expectedName)) return "";
+  const original = new URL(url);
+  return original.origin === SUPABASE_URL &&
+    original.pathname === `/storage/v1/object/public/${bucketName}/${expectedName}`
+    ? expectedName : "";
+}
+
+async function removeStoredPhoto(path) {
+  const { data, error } = await supabaseClient.storage.from(bucketName).remove([path]);
+  if (error || !data?.length) throw error || new Error("削除を確認できませんでした。");
+}
+
+function showCleanupRetry(path) {
+  const message = document.createElement("p");
+  message.textContent = `画像ファイル ${path} の削除を確認できませんでした。Storageの削除権限を確認してください。`;
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.textContent = "画像ファイルの削除を再試行";
+  retry.addEventListener("click", async () => {
+    retry.disabled = true;
+    try {
+      await removeStoredPhoto(path);
+      row.remove();
+      showListStatus("画像ファイルも削除しました。");
+    } catch {
+      message.textContent = `画像ファイル ${path} の削除を確認できませんでした。SupabaseのStorageで確認してください。`;
+    } finally {
+      retry.disabled = false;
+    }
+  });
+  const row = document.createElement("div");
+  row.append(message, retry);
+  get("cleanup").append(row);
+}
+
+get("deletePhoto").addEventListener("click", async () => {
+  if (busy || !selected) return;
+  const { problem, tile } = selected;
+  if (!window.confirm(`「${photoName(problem)}」の画像を削除しますか？`)) return;
+  setBusy(true);
+  detailStatus.textContent = "セットでの使用状況を確認中…";
+  try {
+    const { data: sets, error: checkError } = await supabaseClient.from("question_sets")
+      .select("id").eq("problem_id", String(problem.id)).limit(1);
+    if (checkError) throw checkError;
+    if (sets.length) {
+      detailStatus.textContent = "セットで使用中の元写真です。セット一覧で確認してください。";
+      return;
+    }
+    detailStatus.textContent = "削除中…";
+    const { data, error } = await supabaseClient.from("problems").delete()
+      .eq("id", problem.id).select("id, photo_id, image_url").maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      detailStatus.textContent = "削除を確認できませんでした。画像一覧を開き直し、Supabaseの削除権限を確認してください。";
+      return;
+    }
+    let message = "画像の登録を削除しました。";
+    const path = storedPhotoPath(data);
+    if (path) {
+      try {
+        await removeStoredPhoto(path);
+        message = "画像を削除しました。";
+      } catch {
+        showCleanupRetry(path);
+      }
+    }
+    const next = tile.nextElementSibling || tile.previousElementSibling || get("captureLink");
+    detail.close();
+    tile.remove();
+    next.focus();
+    selected = null;
+    showListStatus(message);
+  } catch (error) {
+    detailStatus.textContent = error?.code === "23503"
+      ? "セットで使用中の元写真です。セット一覧で確認してください。"
+      : "削除できませんでした。通信とSupabaseの削除権限を確認してください。";
+  } finally {
+    setBusy(false);
+  }
+});
+
+get("closeDetail").addEventListener("click", () => detail.close());
+detail.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
 loadProblems();
-
 </script>
-
 </body>
 </html>
