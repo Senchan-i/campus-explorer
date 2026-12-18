@@ -279,18 +279,8 @@
         let currentAccuracy = null;
 
 
-        // ==========================================
-        // 撮影した画像
-        // ==========================================
-
-        let capturedImageURL = null;
-
-
-        // ==========================================
-        // 撮影日時
-        // ==========================================
-
-        let capturedAt = null;
+        // 写真と、その撮影時点で使った情報を一組で保持する。
+        let capturedPhoto = null;
 
 
         // ==========================================
@@ -436,24 +426,6 @@
 
 
                         document
-                            .getElementById("latitude")
-                            .textContent =
-                            currentLatitude;
-
-
-                        document
-                            .getElementById("longitude")
-                            .textContent =
-                            currentLongitude;
-
-
-                        document
-                            .getElementById("accuracy")
-                            .textContent =
-                            currentAccuracy.toFixed(1) + " m";
-
-
-                        document
                             .getElementById("shootingStatus")
                             .textContent =
                             "📍 位置情報を取得しました！";
@@ -559,6 +531,23 @@
                     document.getElementById("camera");
 
 
+                if (!cameraStream || !video.videoWidth || !video.videoHeight) {
+                    document.getElementById("shootingStatus").textContent =
+                        "カメラの映像を取得してから撮影してください。";
+                    return;
+                }
+
+                const shot = {
+                    alpha: currentAlpha,
+                    beta: currentBeta,
+                    gamma: currentGamma,
+                    latitude: currentLatitude,
+                    longitude: currentLongitude,
+                    accuracy: currentAccuracy,
+                    timestamp: new Date()
+                };
+
+
                 const canvas =
                     document.createElement("canvas");
 
@@ -587,56 +576,26 @@
                 );
 
 
-                capturedImageURL =
-                    canvas.toDataURL("image/jpeg", 0.9);
+                capturedPhoto = {
+                    ...shot,
+                    imageURL: canvas.toDataURL("image/jpeg", 0.9)
+                };
 
+                document.getElementById("photoPreview").src = capturedPhoto.imageURL;
+                document.getElementById("photoArea").style.display = "block";
 
-                document
-                    .getElementById("photoPreview")
-                    .src =
-                    capturedImageURL;
-
-
-                document
-                    .getElementById("photoArea")
-                    .style.display =
-                    "block";
-
-
-                // 撮影時のセンサー値
-                document
-                    .getElementById("photoAlpha")
-                    .textContent =
-                    currentAlpha !== null
-                        ? currentAlpha.toFixed(1)
-                        : "-";
-
-
-                document
-                    .getElementById("photoBeta")
-                    .textContent =
-                    currentBeta !== null
-                        ? currentBeta.toFixed(1)
-                        : "-";
-
-
-                document
-                    .getElementById("photoGamma")
-                    .textContent =
-                    currentGamma !== null
-                        ? currentGamma.toFixed(1)
-                        : "-";
-
-
-                // 撮影日時
-                capturedAt =
-                    new Date();
-
-
-                document
-                    .getElementById("timestamp")
-                    .textContent =
-                    capturedAt.toLocaleString();
+                document.getElementById("photoAlpha").textContent =
+                    capturedPhoto.alpha?.toFixed(1) ?? "-";
+                document.getElementById("photoBeta").textContent =
+                    capturedPhoto.beta?.toFixed(1) ?? "-";
+                document.getElementById("photoGamma").textContent =
+                    capturedPhoto.gamma?.toFixed(1) ?? "-";
+                document.getElementById("latitude").textContent = capturedPhoto.latitude ?? "-";
+                document.getElementById("longitude").textContent = capturedPhoto.longitude ?? "-";
+                document.getElementById("accuracy").textContent = capturedPhoto.accuracy === null
+                    ? "-"
+                    : capturedPhoto.accuracy.toFixed(1) + " m";
+                document.getElementById("timestamp").textContent = capturedPhoto.timestamp.toLocaleString();
 
 
                 // 情報表示
@@ -746,6 +705,7 @@
 
 
         async function registerProblem() {
+            const photo = capturedPhoto;
 
 
             // --------------------------------------
@@ -770,7 +730,7 @@
             // 入力チェック
             // --------------------------------------
 
-            if (!capturedImageURL) {
+            if (!photo) {
 
                 document
                     .getElementById("registerStatus")
@@ -804,8 +764,8 @@
 
 
             if (
-                currentLatitude === null ||
-                currentLongitude === null
+                photo.latitude === null ||
+                photo.longitude === null
             ) {
 
                 document
@@ -856,7 +816,7 @@
                 // ==================================
 
                 const response =
-                    await fetch(capturedImageURL);
+                    await fetch(photo.imageURL);
 
 
                 const imageBlob =
@@ -935,22 +895,22 @@
                             image_url: imageURL,
 
                             latitude:
-                                currentLatitude,
+                                photo.latitude,
 
                             longitude:
-                                currentLongitude,
+                                photo.longitude,
 
                             gps_accuracy:
-                                currentAccuracy,
+                                photo.accuracy,
 
                             alpha:
-                                currentAlpha,
+                                photo.alpha,
 
                             beta:
-                                currentBeta,
+                                photo.beta,
 
                             gamma:
-                                currentGamma,
+                                photo.gamma,
 
                             place_name:
                                 placeName,
@@ -959,7 +919,7 @@
                                 description,
 
                             captured_at:
-                                capturedAt.toISOString()
+                                photo.timestamp.toISOString()
 
                         })
                         .select();

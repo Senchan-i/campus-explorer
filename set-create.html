@@ -41,6 +41,13 @@
     .auto-panel { padding: 12px; margin: 12px 0; border: 1px solid #cbd5df; border-radius: 8px; background: #f4f7fb; }
     .auto-panel h3 { margin: 0; }
     #autoStatus { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 520px; }
+    .compare img { width: 100%; max-height: 280px; object-fit: contain; background: #eee; }
+    .compare figure { margin: 0; }
+    .slot-debug { border: 1px solid #cbd5df; border-radius: 7px; padding: 10px; margin-top: 10px; }
+    .slot-debug summary { font-weight: bold; }
+    .slot-debug label { margin-top: 12px; }
+    .slot-debug textarea { font-size: .9rem; }
     [hidden] { display: none !important; }
   </style>
   <link rel="stylesheet" href="admin-ui.css">
@@ -87,6 +94,7 @@
       <textarea id="changeTemplate" rows="7" spellcheck="false"></textarea>
       <label for="noChangeTemplate">内容非変化用</label>
       <textarea id="noChangeTemplate" rows="6" spellcheck="false"></textarea>
+      <button type="button" id="resetTemplates">共通プロンプトを班の初期設定に戻す</button>
     </details>
     <div id="slots"></div>
     <div class="save-panel">
@@ -232,7 +240,7 @@ async function loadDraft(id) {
   if (imageResult.error) throw imageResult.error;
   const draft = setResult.data;
   if (draft.published_at) throw new Error("完成セットはセット一覧から確認できます。");
-  if (!problems.some(problem => String(problem.id) === draft.problem_id)) {
+  if (!problems.some(problem => String(problem.id) === String(draft.problem_id))) {
     throw new Error("元写真が見つかりません。");
   }
   const stored = imageResult.data || [];
@@ -242,7 +250,7 @@ async function loadDraft(id) {
 
   setId = draft.id;
   revision = draft.edit_revision ?? 0;
-  problemId = draft.problem_id;
+  problemId = String(draft.problem_id);
   items = stored.map(item => ({
     prompt_id: item.prompt_id,
     theme: prompts.find(prompt => String(prompt.id) === String(item.prompt_id))?.prompt_text
@@ -368,7 +376,10 @@ function renderItems() {
     article.innerHTML = `
       <h3></h3>
       <p class="kind"></p>
-      <div class="imagePreview"></div>
+      <div class="compare">
+        <figure><figcaption>元写真</figcaption><img class="originalCompare" alt="元写真" loading="lazy"></figure>
+        <figure><figcaption>生成画像</figcaption><div class="imagePreview"></div></figure>
+      </div>
       <label>生成画像を選択<input type="file" accept="image/jpeg,image/png,image/webp"></label>
       <div class="actions">
         <button type="button" class="up">↑ 上へ</button>
@@ -379,13 +390,51 @@ function renderItems() {
         <textarea class="fullPrompt" rows="7" readonly aria-label="プロンプト全文"></textarea>
         <button type="button" class="copy">全文をコピー</button>
         <span class="copyStatus" role="status"></span>
-      </details>`;
+      </details>
+      <div class="api-slot" hidden>
+        <div class="actions" style="margin-top:10px">
+          <button type="button" class="planOnly">編集指示だけ作る</button>
+          <button type="button" class="generateSlot">この枠を生成</button>
+        </div>
+        <details class="slot-debug">
+          <summary>APIに渡した指示を確認・編集</summary>
+          <small>編集指示だけの作成にも文章APIの使用料が発生します。編集後に「この指示で生成」を押すと、編集済みの指示を画像APIに渡します。確認用の指示はこのタブを開いている間のみ保持されます。</small>
+          <label>GPT-4oに実際に送った指示<textarea class="sentPlan" rows="5" readonly></textarea></label>
+          <p class="planError" role="status" hidden style="color:#a32121; white-space:pre-wrap"></p>
+          <label>GPT-4oが返した編集指示（変更できます）<textarea class="editPlan" rows="9" spellcheck="false"></textarea></label>
+          <button type="button" class="renderPlan">この指示で生成</button>
+          <label>画像APIへの送信指示<textarea class="sentImage" rows="8" readonly></textarea></label>
+          <small class="sentNote"></small>
+        </details>
+      </div>`;
     article.querySelector("h3").textContent = `${index + 1}枚目　${item.theme}`;
     article.querySelector(".kind").textContent = item.image_type === "change"
       ? `内容変化・難易度 ${item.difficulty}`
       : "内容非変化";
     const preview = article.querySelector(".imagePreview");
+    const original = problems.find(problem => String(problem.id) === problemId);
+    if (original) article.querySelector(".originalCompare").src = original.image_url;
     renderPreview(preview, item);
+    const details = article.querySelector(".slot-debug");
+    details.open = Boolean(item.debugOpen);
+    details.addEventListener("toggle", () => { item.debugOpen = details.open; });
+    article.querySelector(".sentPlan").value = item.planningPrompt || "";
+    const editPlan = article.querySelector(".editPlan");
+    editPlan.value = item.editPrompt || "";
+    const planError = article.querySelector(".planError");
+    planError.textContent = item.planError || "";
+    planError.hidden = !item.planError;
+    editPlan.addEventListener("input", () => {
+      item.editPrompt = editPlan.value;
+      updateControls();
+    });
+    article.querySelector(".sentImage").value = item.lastImagePrompt || "";
+    article.querySelector(".sentNote").textContent = item.lastImagePrompt
+      ? "直近の成功した画像APIリクエストの全文です。上の編集欄を変更しても、次の生成が成功するまでは変わりません。"
+      : "画像生成が成功すると、実際に送った全文がここに表示されます。失敗時はターミナルで確認できます。";
+    article.querySelector(".planOnly").addEventListener("click", () => runAutomaticGeneration(1, item, "plan"));
+    article.querySelector(".generateSlot").addEventListener("click", () => runAutomaticGeneration(1, item, "generate"));
+    article.querySelector(".renderPlan").addEventListener("click", () => runAutomaticGeneration(1, item, "use-plan"));
     const input = article.querySelector("input");
     input.addEventListener("change", async () => {
       const file = input.files[0];
@@ -491,10 +540,18 @@ function updateControls() {
   get("autoOne").disabled = busy || chosen >= 12;
   get("autoAll").disabled = busy || chosen >= 12;
   for (const field of Object.values(templateFields)) field.readOnly = autoRunning;
+  get("resetTemplates").disabled = busy;
   [...slots.children].forEach((article, index) => {
     article.querySelector("input").disabled = busy;
     article.querySelector(".up").disabled = busy || index === 0;
     article.querySelector(".down").disabled = busy || index === items.length - 1;
+    const item = items[index];
+    article.querySelector(".api-slot").hidden = !autoReady;
+    article.querySelector(".planOnly").disabled = busy;
+    article.querySelector(".generateSlot").disabled = busy;
+    article.querySelector(".generateSlot").textContent = item.image_url || item.file ? "新しい指示で再生成" : "この枠を生成";
+    article.querySelector(".editPlan").readOnly = busy || !item.planningPrompt || Boolean(item.planError);
+    article.querySelector(".renderPlan").disabled = busy || Boolean(item.planError) || !item.editPrompt?.trim();
   });
 }
 
@@ -584,10 +641,16 @@ async function checkImageApi() {
   if (location.origin !== "http://127.0.0.1:8766") return;
   try {
     const response = await fetch("/api/campus-image-status", { signal: AbortSignal.timeout(3000) });
-    if (!response.ok || !(await response.json()).ready) return;
+    if (!response.ok) return;
+    const info = await response.json();
+    if (!info.ready) return;
+    if (info.version !== 4) {
+      setAutoStatus("ローカルサーバーが旧版です。同じ修正版（拒否応答対策版）の campus-image-api.mjs と set-create.html に置き換えて再起動してください。");
+      return;
+    }
     autoReady = true;
     get("autoActions").hidden = false;
-    get("autoHelp").textContent = "元写真と共通プロンプトをOpenAI APIで処理し、1枚ずつ下書きへ保存します。API使用料がかかります。まずは1枚でお試しください。";
+    get("autoHelp").textContent = "元写真と共通プロンプトをOpenAI APIで処理し、1枚ずつ下書きへ保存します。API使用料がかかります。各枠で編集指示だけ作成・確認したり、個別の画像を再生成したりできます。まずは1枚でお試しください。";
     updateControls();
   } catch {
     setAutoStatus("ローカルサーバーの起動を確認してください。");
@@ -615,41 +678,94 @@ async function prepareOriginal(imageUrl) {
   }
 }
 
-async function runAutomaticGeneration(limit) {
+function targetData(item) {
+  if (!prompts.some(prompt => String(prompt.id) === String(item.prompt_id))) {
+    throw new Error("登録テーマを取得できません。プロンプト一覧を確認してください。");
+  }
+  return { theme: item.theme, imageType: item.image_type, difficulty: item.image_type === "change" ? Number(item.difficulty) : null };
+}
+
+async function localApi(path, body) {
+  const response = await fetch(path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(result.error || "ローカルAPIとの通信に失敗しました。");
+    error.planningPrompt = typeof result.planningPrompt === "string" ? result.planningPrompt : "";
+    error.refusal = typeof result.refusal === "string" ? result.refusal : "";
+    throw error;
+  }
+  return result;
+}
+
+async function makePlan(item, original) {
+  const target = targetData(item);
+  // Never leave an older plan available after a failed or refused request.
+  item.planningPrompt = "";
+  item.editPrompt = "";
+  item.planError = "";
+  try {
+    const plan = await localApi("/api/campus-image-plan", { ...original, ...target, prompt: promptText(item) });
+    if (!plan.editPrompt || !plan.planningPrompt) throw new Error("編集指示を取得できませんでした。");
+    item.planningPrompt = plan.planningPrompt;
+    item.editPrompt = plan.editPrompt;
+  } catch (error) {
+    item.planningPrompt = error.planningPrompt || "";
+    item.planError = error.message + (error.refusal ? "\nモデルの応答： " + error.refusal : "");
+    item.debugOpen = true;
+    renderItems();
+    throw error;
+  }
+}
+
+async function runAutomaticGeneration(limit, selectedItem = null, mode = "auto") {
   if (!autoReady || busy || items.length !== 12) return;
-  const targets = items.filter(item => !item.image_url && !item.file).slice(0, limit);
+  const targets = selectedItem ? [selectedItem] : items.filter(item => !item.image_url && !item.file).slice(0, limit);
   if (!targets.length) return;
-  if (targets.some(item => templateFields[item.image_type].value.split(templateMarker).length !== 2)) {
+  if (mode !== "use-plan" && targets.some(item => templateFields[item.image_type].value.split(templateMarker).length !== 2)) {
     setAutoStatus("共通プロンプトに {今回の変換} を1か所入れてください。");
     return;
   }
+  if (mode === "use-plan" && (!selectedItem?.editPrompt?.trim() || selectedItem.planError)) return;
+  if (mode === "plan" && selectedItem.editPrompt && !window.confirm("現在の編集指示を新しく作り直しますか？ 文章APIの使用料がかかります。")) return;
+  if (mode !== "plan" && selectedItem && (selectedItem.image_url || selectedItem.file) &&
+      !window.confirm("この枠を再生成しますか？ API使用料がかかります。成功した画像を保存すると現在の画像が差し替わります。")) return;
   if (targets.length > 1 && !window.confirm(`空き枠の画像を${targets.length}枚生成します。1枚ごとに編集指示と画像のAPI使用料がかかります。実行しますか？`)) return;
 
   busy = autoRunning = true;
   stopAfterCurrent = false;
-  get("autoStop").hidden = false;
+  get("autoStop").hidden = mode === "plan";
   get("autoStop").disabled = false;
   updateControls();
   let finished = 0;
   try {
     setAutoStatus("元写真を読み込んでいます…");
     const selected = problems.find(problem => String(problem.id) === problemId);
+    if (!selected) throw new Error("元写真が見つかりません。");
     const original = await prepareOriginal(selected.image_url);
-    // Reserve the set before starting billable calls, and retry any pending upload first.
-    if (dirty || setId === null) await persistSet(false);
+    if (mode !== "plan" && (dirty || setId === null)) await persistSet(false);
     for (const item of targets) {
       if (stopAfterCurrent) break;
       const position = items.indexOf(item) + 1;
-      setAutoStatus(`${position}枠目（今回 ${finished + 1}/${targets.length}枚）\n編集指示を作り、画像を加工中です…`);
-      const response = await fetch("/api/campus-image-edit", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...original, prompt: promptText(item) })
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || `${position}枠目の画像を生成できませんでした。`);
+      const target = targetData(item);
+      if (mode !== "use-plan") {
+        setAutoStatus(`${position}枠目（今回 ${finished + 1}/${targets.length}枚）\nGPT-4oで編集指示を作成中…`);
+        await makePlan(item, original);
+        if (selectedItem) item.debugOpen = true;
+        renderItems();
       }
-      const file = new File([await response.blob()], `API-generated-${position}.jpg`, { type: "image/jpeg" });
+      if (mode === "plan") {
+        setAutoStatus(`${position}枠目の編集指示を作成しました。画像はまだ生成していません。指示を確認・編集し、「この指示で生成」を押してください。`);
+        return;
+      }
+      setAutoStatus(`${position}枠目（今回 ${finished + 1}/${targets.length}枚）\n画像APIで加工中…`);
+      const result = await localApi("/api/campus-image-edit", { ...original, ...target, editPrompt: item.editPrompt });
+      if (!result.imageBase64 || !result.imagePrompt) throw new Error("加工済み画像を取得できませんでした。");
+      item.lastImagePrompt = result.imagePrompt;
+      const binary = Uint8Array.from(atob(result.imageBase64), ch => ch.charCodeAt(0));
+      const file = new File([binary], `API-generated-${position}.jpg`, { type: "image/jpeg" });
       const preview = URL.createObjectURL(file);
       try {
         const image = new Image();
@@ -657,10 +773,11 @@ async function runAutomaticGeneration(limit) {
         await image.decode();
       } catch {
         URL.revokeObjectURL(preview);
+        renderItems();
         throw new Error("加工済み画像を開けませんでした。");
       }
       stageImage(item, file, preview);
-      renderPreview(slots.children[position - 1].querySelector(".imagePreview"), item);
+      renderItems();
       setAutoStatus(`${position}枠目を下書きに保存中…`);
       await persistSet(false);
       finished++;
@@ -684,6 +801,12 @@ get("autoStop").addEventListener("click", () => {
   stopAfterCurrent = true;
   get("autoStop").disabled = true;
   setAutoStatus("処理中の画像を保存したところで停止します。");
+});
+get("resetTemplates").addEventListener("click", () => {
+  if (busy || !window.confirm("このブラウザで編集した共通プロンプトを班の初期設定に戻しますか？")) return;
+  for (const [type, field] of Object.entries(templateFields)) field.value = defaults[type];
+  try { localStorage.removeItem(templateStorageKey); } catch { /* keep defaults in memory */ }
+  updatePromptFields();
 });
 restoreTemplates();
 loadData();
