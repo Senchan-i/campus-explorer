@@ -1,4 +1,5 @@
 :root {
+  --photo-aspect: 4 / 3;
   color-scheme: dark;
   --ink: #edf4e8;
   --muted: #aebeb5;
@@ -50,27 +51,37 @@ h1 > span:first-child { color: var(--accent); font-size: .67em; line-height: 1.0
 .mode { color: var(--accent); font-size: .76rem; margin-bottom: 6px; }
 .hint-status { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 9px; font-size: .78rem; color: var(--muted); }
 .carousel { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; }
-.photo { padding: 0; display: block; width: 100%; border: 1px solid #698578; background: #0a1411; overflow: hidden; border-radius: 12px; }
-.photo img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
-.clue { height: clamp(190px, 52svh, 455px); touch-action: pan-y; }
+.photo { padding: 0; display: block; width: 100%; border: 0; outline: 1px solid #698578; background: #0a1411; overflow: hidden; border-radius: 12px; }
+.photo { position: relative; aspect-ratio: var(--photo-aspect); }
+.photo img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.clue { justify-self: center; width: min(100%, calc(min(52svh, 455px) * var(--photo-aspect))); touch-action: pan-y; }
 .dots { display: flex; justify-content: center; align-items: center; min-height: 22px; gap: 5px; margin-top: 5px; }
 .dots i { background: #52665c; width: 6px; height: 6px; border-radius: 40px; }
 .dots .available { background: #a4b897; }
 .dots .active { width: 16px; background: var(--accent); }
 .section-note { font-size: .83rem; color: var(--muted); margin-bottom: 10px; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
-.pair figcaption { min-height: 1.6rem; font-size: .82rem; font-weight: 700; }
-.pair .photo, .no-photo { height: clamp(132px, 32svh, 300px); }
+.pair figure { min-width: 0; }
+.pair figcaption { min-height: 2.7em; display: grid; align-content: center; font-size: .82rem; font-weight: 700; }
+.no-photo { aspect-ratio: var(--photo-aspect); }
 .no-photo { display: grid; place-items: center; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; color: var(--muted); }
-.viewfinder { position: relative; min-height: 480px; height: calc(100svh - max(16px, env(safe-area-inset-top)) - max(22px, env(safe-area-inset-bottom))); border: 1px solid var(--edge); border-radius: 17px; overflow: hidden; background: #09100e; }
-.viewfinder video, #demo-camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-#demo-camera { background: linear-gradient(#131d1810,#131d1840), url("campus-demo.webp") 46% center / cover; }
-.camera-top { position: absolute; inset: 12px 12px auto; display: flex; align-items: start; justify-content: space-between; gap: 10px; }
-.thumb { width: 116px; background: #152420; font-size: .72rem; }
-.thumb img { height: 76px; }
+.viewfinder { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--edge); border-radius: 17px; background: #09100e; }
+.camera-frame {
+  position: relative;
+  justify-self: center;
+  width: min(100%, calc(min(54svh, 520px) * var(--photo-aspect)));
+  aspect-ratio: var(--photo-aspect);
+  overflow: hidden;
+  border-radius: 10px;
+  outline: 1px solid var(--edge);
+}
+.camera-frame video, #demo-camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.camera-top { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.thumb { width: 116px; background: #152420; font-size: .72rem; aspect-ratio: auto; }
+.thumb img { position: static; height: auto; aspect-ratio: var(--photo-aspect); }
 .thumb span { display: block; padding: 5px 0; }
-.reticle { position: absolute; left: 50%; top: 48%; transform: translate(-50%,-50%); border: 1px solid #edf4e8a0; width: 58%; height: 30%; border-radius: 8px; pointer-events: none; }
-.camera-bottom { display: grid; justify-items: center; gap: 8px; position: absolute; inset: auto 0 0; padding: 33px 10px 14px; background: linear-gradient(transparent,#07120ee8 37%); text-align: center; font-size: .81rem; }
+.reticle { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); border: 1px solid #edf4e8a0; width: 58%; height: 30%; border-radius: 8px; pointer-events: none; }
+.camera-bottom { display: grid; justify-items: center; gap: 8px; padding: 0 8px 2px; text-align: center; font-size: .81rem; }
 .camera-bottom p:empty { display: none; }
 .shutter { width: 68px; height: 68px; border-radius: 50%; border: 3px solid var(--accent); background: var(--accent); box-shadow: inset 0 0 0 5px #132019; }
 .score { max-height: 220px; overflow-y: auto; }
@@ -90,8 +101,9 @@ h1 > span:first-child { color: var(--accent); font-size: .67em; line-height: 1.0
 .viewer-top, .zoom-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .viewer-top h2 { font-size: .95rem; }
 .zoom-controls { justify-content: center; }
-#zoom-surface { display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: grab; }
-#zoom-image { width: 100%; height: 100%; min-height: 0; object-fit: contain; pointer-events: none; user-select: none; }
+#zoom-surface { display: grid; place-items: center; overflow: hidden; container-type: size; touch-action: none; cursor: grab; }
+.zoom-frame { position: relative; width: min(100%, calc(100cqh * var(--photo-aspect))); aspect-ratio: var(--photo-aspect); }
+#zoom-image { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; object-fit: contain; pointer-events: none; user-select: none; }
 body:has(dialog[open]) { overflow: hidden; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 600px) {

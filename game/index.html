@@ -25,7 +25,7 @@
         <li>AIで変換された写真を見て、撮影場所を探します。</li>
         <li>ヒントが増えると、別の変換画像を左右に切り替えられます。手動でも更新できます。</li>
         <li>場所が分かったら、元の写真と同じ位置・向きを狙って撮影します。</li>
-        <li>制限時間は5分です。撮影位置・角度・残り時間で採点し、ヒントが増えるたびに3点引かれます。</li>
+        <li>制限時間は5分です。撮影位置・角度・残り時間で採点し、ヒントが増えるたびに1点引かれます。</li>
       </ol>
     </div>
     <div class="actions">
@@ -46,7 +46,7 @@
     </div>
     <div class="dots" id="dots" aria-hidden="true"></div>
     <div class="actions">
-      <button class="secondary" id="unlock">ヒント更新 <span>−3点</span></button>
+      <button class="secondary" id="unlock">ヒント更新 <span>−1点</span></button>
       <button class="primary" id="answer">撮影して回答 <span aria-hidden="true">→</span></button>
     </div>
     <p class="notice" id="hint-notice" role="status"></p>
@@ -55,15 +55,18 @@
   <section id="camera" aria-labelledby="camera-title" hidden>
     <h2 id="camera-title" class="visually-hidden" tabindex="-1">撮影</h2>
     <div class="viewfinder">
-      <video id="video" playsinline muted autoplay></video>
-      <div id="demo-camera" hidden></div>
       <div class="camera-top">
         <button class="photo thumb" id="back-to-clue" aria-label="クイズ画面に戻る"><img alt="クイズ画像"><span>‹ クイズに戻る</span></button>
         <div class="clock"><span>残り</span> <strong data-clock>05:00</strong></div>
       </div>
-      <div class="reticle" aria-hidden="true"></div>
+      <div class="camera-frame">
+        <video id="video" playsinline muted autoplay></video>
+        <img id="demo-camera" src="campus-demo.webp" alt="" hidden>
+        <div class="reticle" aria-hidden="true"></div>
+      </div>
       <div class="camera-bottom">
         <p id="camera-status" role="status"></p>
+        <p id="camera-orientation"></p>
         <p id="sensor-status"></p>
         <button id="retry-camera" class="secondary" hidden>カメラを再試行</button>
         <button id="shutter" class="shutter" aria-label="撮影する" disabled></button>
@@ -114,7 +117,7 @@
 
 <dialog id="viewer" aria-labelledby="viewer-title">
   <div class="viewer-top"><h2 id="viewer-title">画像プレビュー</h2><button class="icon" id="close-viewer" aria-label="閉じる" autofocus>×</button></div>
-  <div id="zoom-surface"><img id="zoom-image" alt=""></div>
+  <div id="zoom-surface"><div class="zoom-frame"><img id="zoom-image" alt=""></div></div>
   <div class="zoom-controls"><button class="icon" id="zoom-out" aria-label="縮小">−</button><button class="secondary" id="zoom-reset" aria-label="倍率を戻す">100%</button><button class="icon" id="zoom-in" aria-label="拡大">+</button></div>
 </dialog>
 </body>

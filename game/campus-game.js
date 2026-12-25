@@ -3,7 +3,7 @@
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
 const ROUND_SECONDS = 300;
-const HINT_COST = 3;
+const HINT_COST = 1;
 const HINT_INTERVALS = [45, 45, 30, 30, 25, 25, 20, 20, 15, 15, 15];
 const DEMO_IMAGE = "campus-demo.webp";
 const DEMO_FILTERS = [
@@ -64,13 +64,13 @@ async function selectRows(table, query) {
 function warmImage(src, timeout = 6500) {
   return new Promise((resolve) => {
     const img = new Image();
-    const deadline = setTimeout(() => resolve(false), timeout);
-    function finish(ok) {
+    const deadline = setTimeout(() => resolve(null), timeout);
+    function finish(dimensions) {
       clearTimeout(deadline);
-      resolve(ok);
+      resolve(dimensions);
     }
-    img.onload = () => finish(true);
-    img.onerror = () => finish(false);
+    img.onload = () => finish({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => finish(null);
     img.src = src;
   });
 }
@@ -117,15 +117,17 @@ async function getQuestion() {
     const images = items.map((item) => ({ src: imageSource(item.image_url) }));
     const valid = images.length === 12 && items.every((item, index) =>
       Number(item.display_order) === index + 1 && images[index].src);
-    if (original && valid && await warmImage(images[0].src)) {
+    if (!original || !valid) continue;
+    const [dimensions, clue] = await Promise.all([warmImage(original), warmImage(images[0].src)]);
+    if (dimensions?.width && dimensions.height && clue) {
       lastSetId = set.id;
-      return { problem, original: { src: original }, images, demo: false };
+      return { problem, original: { src: original, ...dimensions }, images, demo: false };
     }
   }
   throw new Error("出題できるセットがありません。元画像と、表示順1〜12の画像URL・公開設定を確認してください。");
 }
 
-function demoQuestion() {
+function demoQuestion(dimensions) {
   return {
     demo: true,
     problem: {
@@ -133,7 +135,7 @@ function demoQuestion() {
       description: "操作確認用の架空の場所です。実際のプレイでは、ここに管理画面で入力した場所紹介が表示されます。",
       latitude: 35, longitude: 137, gps_accuracy: 5, alpha: 20, beta: 86
     },
-    original: { src: DEMO_IMAGE },
+    original: { src: DEMO_IMAGE, ...dimensions },
     images: DEMO_FILTERS.map((filter) => ({ src: DEMO_IMAGE, filter }))
   };
 }
@@ -169,6 +171,8 @@ function setPhoto(id, picture) {
 }
 
 function begin(question) {
+  const { width, height } = question.original;
+  document.documentElement.style.setProperty("--photo-aspect", width / height);
   const now = Date.now();
   round = {
     ...question, deadline: now + ROUND_SECONDS * 1000,
@@ -201,7 +205,7 @@ function refreshClue() {
   get("hint-next").disabled = round.viewed + 1 === round.available;
   const hasNext = round.available < round.images.length;
   get("unlock").disabled = !hasNext;
-  get("unlock").innerHTML = hasNext ? "ヒント更新 <span>−3点</span>" : "すべてのヒントを表示済み";
+  get("unlock").innerHTML = hasNext ? `ヒント更新 <span>−${HINT_COST}点</span>` : "すべてのヒントを表示済み";
   get("dots").replaceChildren(...round.images.map((_, index) => {
     const dot = document.createElement("i");
     if (index < round.available) dot.className = "available";
@@ -328,6 +332,10 @@ async function openCamera() {
   get("retry-camera").hidden = true;
   get("demo-camera").hidden = !round.demo;
   get("sensor-status").textContent = "";
+  const { width, height } = round.original;
+  get("camera-orientation").textContent = round.demo || width === height ? "" : width > height
+    ? "元写真に合わせてスマホを横向きにしてください。"
+    : "元写真に合わせてスマホを縦向きにしてください。";
   if (round.demo) {
     get("camera-status").textContent = "デモ撮影";
     shutter.disabled = false;
@@ -341,7 +349,7 @@ async function openCamera() {
   try {
     void startOrientation(attempt);
     const cameraRequest = navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 1280 } },
+      video: { facingMode: { ideal: "environment" } },
       audio: false
     });
     const startedStream = await cameraRequest;
@@ -375,16 +383,17 @@ function enterCamera() {
 }
 
 function snapshotVideo() {
-  if (!video.videoWidth || !video.videoHeight) return null;
-  const canvas = document.createElement("canvas");
-  const cover = Math.max(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
-  if (!video.clientWidth || !video.clientHeight) return null;
-  const width = video.clientWidth / cover;
-  const height = video.clientHeight / cover;
+  const { videoWidth, videoHeight } = video;
+  if (!videoWidth || !videoHeight) return null;
+  const ratio = round.original.width / round.original.height;
+  // This is the same centered crop that object-fit: cover uses in the live preview.
+  const width = Math.min(videoWidth, videoHeight * ratio);
+  const height = Math.min(videoHeight, videoWidth / ratio);
   const scale = Math.min(1, 1280 / Math.max(width, height));
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  canvas.getContext("2d").drawImage(video, (video.videoWidth - width) / 2, (video.videoHeight - height) / 2,
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d").drawImage(video, (videoWidth - width) / 2, (videoHeight - height) / 2,
     width, height, 0, 0, canvas.width, canvas.height);
   return { src: canvas.toDataURL("image/jpeg", .83) };
 }
@@ -428,6 +437,11 @@ function distanceBetween(problem, location) {
   return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
 }
 
+function gpsAccuracy(value) {
+  const accuracy = numberOrNull(value);
+  return accuracy !== null && accuracy >= 0 ? accuracy : null;
+}
+
 function angleBetween(reference, sample) {
   const from = numberOrNull(reference);
   const to = numberOrNull(sample);
@@ -466,12 +480,16 @@ function finish() {
   if (viewer.open) viewer.close();
   const { capture, problem } = round;
   const distance = distanceBetween(problem, capture?.location);
+  const accuracy = gpsAccuracy(capture?.location?.accuracy);
+  const originalAccuracy = gpsAccuracy(problem.gps_accuracy);
+  const allowance = (accuracy ?? 0) + (originalAccuracy ?? 0);
+  const scoredDistance = distance === null ? null : Math.max(0, distance - allowance);
   const yaw = angleBetween(problem.alpha, capture?.orientation?.alpha);
   const pitch = angleBetween(problem.beta, capture?.orientation?.beta);
   const left = capture ? remaining(capture.at) : 0;
   const hints = capture?.hints ?? round.available - 1;
   const points = capture ? Math.max(0, Math.round(
-    decay(distance, 60, 60) + decay(yaw?.degrees ?? null, 90, 15)
+    decay(scoredDistance, 60, 60) + decay(yaw?.degrees ?? null, 90, 15)
     + decay(pitch?.degrees ?? null, 45, 10) + left / ROUND_SECONDS * 15 - hints * HINT_COST
   )) : 0;
 
@@ -481,11 +499,10 @@ function finish() {
   get("metrics").replaceChildren();
   addMetric("経過時間", formatTime(ROUND_SECONDS - left));
   addMetric("ヒント更新", `${hints}回（−${hints * HINT_COST}点）`);
-  addMetric("撮影位置のずれ", distance === null ? "計測不可" : `${distance.toFixed(1)} m`);
+  addMetric("GPSで測ったずれ", distance === null ? "計測不可" : `${distance.toFixed(1)} m`);
+  addMetric("GPS誤差を考慮したずれ（採点用）", scoredDistance === null ? "計測不可" : `${scoredDistance.toFixed(1)} m`);
   addMetric("左右の向きの補正目安", angleLabel(yaw, "右", "左"));
   addMetric("上下角度の補正目安", angleLabel(pitch, "下", "上"));
-  const accuracy = numberOrNull(capture?.location?.accuracy);
-  const originalAccuracy = numberOrNull(problem.gps_accuracy);
   if (accuracy !== null || originalAccuracy !== null) {
     addMetric("GPS精度", `撮影 ${accuracy === null ? "—" : "±" + Math.round(accuracy) + "m"} / 元写真 ${originalAccuracy === null ? "—" : "±" + Math.round(originalAccuracy) + "m"}`);
   }
@@ -633,7 +650,16 @@ get("play").onclick = async () => {
     get("play").disabled = get("demo").disabled = false;
   }
 };
-get("demo").onclick = () => begin(demoQuestion());
+get("demo").onclick = async () => {
+  get("play").disabled = get("demo").disabled = true;
+  try {
+    const dimensions = await warmImage(DEMO_IMAGE);
+    if (dimensions?.width && dimensions.height) begin(demoQuestion(dimensions));
+    else get("start-status").textContent = "デモ画像を読み込めませんでした。";
+  } finally {
+    get("play").disabled = get("demo").disabled = false;
+  }
+};
 get("hint-prev").onclick = () => moveClue(-1);
 get("hint-next").onclick = () => moveClue(1);
 get("unlock").onclick = () => {
