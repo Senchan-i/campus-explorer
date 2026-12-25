@@ -376,7 +376,7 @@ async function openCamera() {
 function enterCamera() {
   if (!remaining()) return tick();
   round.capture = null;
-  setPhoto("back-to-clue", round.images[round.viewed]);
+  setPhoto("camera-clue", round.images[round.viewed]);
   show("camera");
   tick();
   if (screen === "camera") void openCamera();
@@ -533,7 +533,7 @@ function moveReveal(delta) {
 
 function returnHome() {
   round = null;
-  for (const id of ["clue", "back-to-clue", "compare-clue", "compare-shot", "result-shot", "reveal"]) {
+  for (const id of ["clue", "camera-clue", "compare-clue", "compare-shot", "result-shot", "reveal"]) {
     setPhoto(id, null);
   }
   get("start-status").textContent = "";
@@ -671,7 +671,7 @@ get("unlock").onclick = () => {
 };
 get("answer").onclick = enterCamera;
 get("retake").onclick = enterCamera;
-get("back-to-clue").onclick = () => {
+get("back-to-clue").onclick = get("camera-clue").onclick = () => {
   stopCamera();
   show("game");
   tick();

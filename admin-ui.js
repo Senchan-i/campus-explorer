@@ -292,6 +292,17 @@
   "プロンプトを削除しました。": "Prompt deleted.",
   "セットで使用中のため、このプロンプトを削除できません。": "This prompt is used by a question set and cannot be deleted.",
   "削除できませんでした。通信とSupabaseの削除権限を確認してください。": "Could not delete. Check the connection and Supabase delete permissions.",
+  "公開中のセットを編集": "Edit published set",
+  "変更を保存": "Save changes",
+  "公開中のセットを編集中です。「変更を保存」を押すと、差し替えた画像と表示順がゲームに反映されます。": "You are editing a published set. Save changes to update the images and their order in the game.",
+  "このブラウザーのお気に入りを共有": "Share favorites from this browser",
+  "このブラウザーのお気に入りを共有しました。": "Favorites from this browser are now shared.",
+  "共有のお気に入りに登録しました。": "Added to shared favorites.",
+  "共有のお気に入りを解除しました。": "Removed from shared favorites.",
+  "共有のお気に入りを使うには、Supabaseで setup-shared-photo-and-set-editing.sql を実行してください。": "Run setup-shared-photo-and-set-editing.sql in Supabase to enable shared favorites.",
+  "SupabaseのSQL Editorで setup-shared-photo-and-set-editing.sql を実行してください。": "Run setup-shared-photo-and-set-editing.sql in the Supabase SQL Editor.",
+  "お気に入りを共有できませんでした。通信とSupabaseの更新権限を確認してください。": "Could not share this favorite. Check the connection and Supabase update permissions.",
+  "一部のお気に入りを共有できませんでした。通信とSupabaseの更新権限を確認してください。": "Some favorites could not be shared. Check the connection and Supabase update permissions.",
   "写真を手がかりに、キャンパスを探せ。": "Explore the campus, one photo at a time.",
   "遊び方": "How to play",
   "AIで変換された写真を見て、撮影場所を探します。": "Find the location shown in an AI-transformed photo.",
@@ -462,6 +473,9 @@
       [/^(\d+)枠目を下書きに保存中…$/, (_, n) => "Saving slot " + n + " to draft…"],
       [/^(\d+)枚を下書きに保存しました。(.*)$/s, (_, n, tail) => n + " image(s) saved to draft. " + core(tail)],
       [/^今回保存した画像は(\d+)枚です。処理を停止しました。(.*)$/s, (_, n, tail) => "Saved " + n + " image(s) in this run. Generation stopped." + (tail ? "\n" + core(tail.trim()) : "")],
+      [/^セット (.+?) の変更を保存しました。$/, (_, id) => "Changes saved for question set " + id + "."],
+      [/^(\d+)枚をプレビューに追加しました。確認して「変更を保存」を押してください。$/, (_, n) => n + " image(s) added to the preview. Review them and press Save changes."],
+      [/^画像の生成を停止しました。(\d+)枚はプレビューにあります。(.*)$/s, (_, n, tail) => "Generation stopped. " + n + " image(s) are in the preview." + (tail.trim() ? "\n" + core(tail.trim()) : "")],
       [/^セット (.+?) を完成登録しました。(.*)$/s, (_, id, tail) => "Question set " + id + " published." + (tail.trim() ? " " + core(tail.trim()) : "")],
       [/^セット (\d+)$/, (_, id) => "Question set " + id],
       [/^元写真：(.+)$/, (_, name) => "Original photo: " + content(name)],
@@ -550,7 +564,6 @@
     .campus-language-game .campus-language-options { border-color: #597064; }
     .campus-language-game .campus-language-options button[aria-pressed="true"] { color: #192211; background: #defa81; }
     .campus-i18n-game .app { min-height: calc(100svh - var(--campus-language-height)); padding-top: 12px; }
-    .campus-i18n-game .viewfinder { height: calc(100svh - var(--campus-language-height) - 12px - max(22px, env(safe-area-inset-bottom))); min-height: 400px; }
     .campus-i18n-game .bar h2 { overflow-wrap: anywhere; }
     .campus-i18n-game .rules { max-height: 190px; }
     @media (max-width: 430px) {

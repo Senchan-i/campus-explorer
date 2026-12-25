@@ -71,10 +71,15 @@ async function loadSets() {
     const sets = setResult.data || [];
     const themes = new Map((promptResult.data || []).map(prompt => [String(prompt.id), prompt.prompt_text]));
     const problems = new Map((problemResult.data || []).map(problem => [String(problem.id), problem]));
-    const registered = new URLSearchParams(location.search).get("registered");
+    const query = new URLSearchParams(location.search);
+    const registered = query.get("registered");
+    const updated = query.get("updated");
     status.textContent = sets.length ? "" : "まだセットがありません。";
     if (sets.some(set => String(set.id) === registered && set.published_at)) {
       status.textContent = `セット ${registered} を完成登録しました。`;
+    }
+    if (sets.some(set => String(set.id) === updated && set.published_at)) {
+      status.textContent = `セット ${updated} の変更を保存しました。`;
     }
     if (promptResult.error || problemResult.error) {
       status.textContent += " 元写真またはテーマの一部を読み込めませんでした。";
@@ -118,8 +123,9 @@ function renderImages(card, set, images, themes, error) {
   const completed = images.filter(item => item.image_url).length;
   imageStatus.textContent = `登録画像 ${completed}/12枚`;
   const hasAllSlots = images.length === 12 && images.every((item, index) => item.display_order === index + 1);
-  if (!set.published_at && hasAllSlots) {
+  if (hasAllSlots) {
     const resume = card.querySelector(".resume");
+    resume.textContent = set.published_at ? "公開中のセットを編集" : "下書きを開く";
     resume.hidden = false;
     resume.href = `set-create.html?set=${encodeURIComponent(set.id)}`;
   }

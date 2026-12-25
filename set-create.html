@@ -86,7 +86,7 @@
       </div>
       <p id="autoStatus" role="status" hidden></p>
     </div>
-    <p>画像を確認し、必要なら手動で差し替えたり「上へ」「下へ」で並べ直したりできます。確認が済んだら完成登録してください。</p>
+    <p id="editHelp">画像を確認し、必要なら手動で差し替えたり「上へ」「下へ」で並べ直したりできます。確認が済んだら完成登録してください。</p>
     <details>
       <summary>共通プロンプトを変更</summary>
       <p>班の共通プロンプトを初期設定にしています。本文を変える場合も <code>{今回の変換}</code> を1か所残してください。ここにテーマと、内容変化の場合だけ難易度が入ります。設定はこのページを開いたブラウザに保存されます。</p>
@@ -145,6 +145,7 @@ let problemId = "";
 let items = [];
 let setId = null;
 let revision = 0;
+let editingPublished = false;
 let draftKey = null;
 let busy = false;
 let dirty = false;
@@ -159,6 +160,7 @@ window.addEventListener("beforeunload", event => {
 });
 
 function showSupabaseError(error) {
+  if (editingPublished && error?.code === "PGRST202") return "SupabaseのSQL Editorで setup-shared-photo-and-set-editing.sql を実行してください。";
   if (error?.code === "PGRST202") return "SupabaseのSQL Editorで setup-question-sets.sql を実行してください。";
   return error?.message || "処理に失敗しました。もう一度お試しください。";
 }
@@ -217,7 +219,7 @@ async function loadData() {
     prompts = promptResult.data || [];
 
     if (draftParameter !== null) {
-      await loadDraft(draftParameter);
+      await loadSet(draftParameter);
     } else {
       renderPhotos();
       generateButton.disabled = !problemId;
@@ -229,27 +231,35 @@ async function loadData() {
   }
 }
 
-async function loadDraft(id) {
+async function loadSet(id) {
   if (!/^[1-9]\d*$/.test(id)) throw new Error("セットIDが不正です。");
-  const [setResult, imageResult] = await Promise.all([
-    supabaseClient.from("question_sets").select("*").eq("id", id).single(),
-    supabaseClient.from("set_images").select("*").eq("set_id", id)
-      .order("display_order", { ascending: true })
-  ]);
-  if (setResult.error) throw setResult.error;
-  if (imageResult.error) throw imageResult.error;
-  const draft = setResult.data;
-  if (draft.published_at) throw new Error("完成セットはセット一覧から確認できます。");
+  const { data: draft, error: setError } = await supabaseClient.from("question_sets")
+    .select("*").eq("id", id).single();
+  if (setError) throw setError;
+  const { data: stored, error: imageError } = await supabaseClient.from("set_images").select("*")
+    .eq("set_id", id).order("display_order", { ascending: true });
+  if (imageError) throw imageError;
+  const { data: latest, error: revisionError } = await supabaseClient.from("question_sets")
+    .select("edit_revision").eq("id", id).single();
+  if (revisionError) throw revisionError;
+  if (draft.edit_revision !== latest.edit_revision) {
+    throw new Error("別の画面でセットが更新されました。一覧から開き直してください。");
+  }
   if (!problems.some(problem => String(problem.id) === String(draft.problem_id))) {
     throw new Error("元写真が見つかりません。");
   }
-  const stored = imageResult.data || [];
   if (stored.length !== 12 || stored.some((item, index) => item.display_order !== index + 1)) {
     throw new Error("表示順1～12の出題枠が必要です。");
   }
 
   setId = draft.id;
   revision = draft.edit_revision ?? 0;
+  editingPublished = Boolean(draft.published_at);
+  if (editingPublished) {
+    saveDraft.hidden = true;
+    publish.textContent = "変更を保存";
+    get("editHelp").textContent = "公開中のセットを編集中です。「変更を保存」を押すと、差し替えた画像と表示順がゲームに反映されます。";
+  }
   problemId = String(draft.problem_id);
   items = stored.map(item => ({
     prompt_id: item.prompt_id,
@@ -536,7 +546,7 @@ function updateControls() {
   generateButton.disabled = busy || !problemId || setId !== null;
   for (const button of photos.querySelectorAll("button")) button.disabled = busy;
   saveDraft.disabled = busy || items.length !== 12 || !dirty;
-  publish.disabled = busy || chosen !== 12 || items.length !== 12;
+  publish.disabled = busy || chosen !== 12 || items.length !== 12 || (editingPublished && !dirty);
   get("autoOne").disabled = busy || chosen >= 12;
   get("autoAll").disabled = busy || chosen >= 12;
   for (const field of Object.values(templateFields)) field.readOnly = autoRunning;
@@ -580,18 +590,17 @@ async function persistSet(finalize) {
     }
   }
   status.textContent = "セットを保存中…";
-  const { data, error } = await supabaseClient.rpc("save_campus_question_set", {
+  const { data, error } = await supabaseClient.rpc(editingPublished ? "update_published_campus_set" : "save_campus_question_set", {
     p_set_id: setId,
     p_problem_id: problemId,
-    p_draft_key: draftKey,
+    ...(!editingPublished ? { p_draft_key: draftKey, p_publish: finalize } : {}),
     p_revision: revision,
     p_items: items.map(item => ({
       prompt_id: item.prompt_id,
       difficulty: item.difficulty,
       image_type: item.image_type,
       image_url: item.uploadedUrl || item.image_url
-    })),
-    p_publish: finalize
+    }))
   });
   if (error) throw error;
   const saved = data?.[0];
@@ -600,7 +609,8 @@ async function persistSet(finalize) {
   revision = saved.saved_revision;
   dirty = false;
   if (finalize) {
-    location.replace("set-list.html?registered=" + encodeURIComponent(setId));
+    const action = editingPublished ? "updated" : "registered";
+    location.replace(`set-list.html?${action}=${encodeURIComponent(setId)}`);
     return;
   }
   history.replaceState(null, "", "set-create.html?set=" + encodeURIComponent(setId));
@@ -618,7 +628,8 @@ async function persistSet(finalize) {
 }
 
 async function saveSet(finalize) {
-  if (busy || items.length !== 12 || (finalize && items.some(item => !item.file && !item.image_url))) return;
+  if (busy || items.length !== 12 || (editingPublished && (!finalize || !dirty)) ||
+      (finalize && items.some(item => !item.file && !item.image_url))) return;
   busy = true;
   updateControls();
   try {
@@ -745,7 +756,7 @@ async function runAutomaticGeneration(limit, selectedItem = null, mode = "auto")
     const selected = problems.find(problem => String(problem.id) === problemId);
     if (!selected) throw new Error("元写真が見つかりません。");
     const original = await prepareOriginal(selected.image_url);
-    if (mode !== "plan" && (dirty || setId === null)) await persistSet(false);
+    if (!editingPublished && mode !== "plan" && (dirty || setId === null)) await persistSet(false);
     for (const item of targets) {
       if (stopAfterCurrent) break;
       const position = items.indexOf(item) + 1;
@@ -778,13 +789,21 @@ async function runAutomaticGeneration(limit, selectedItem = null, mode = "auto")
       }
       stageImage(item, file, preview);
       renderItems();
-      setAutoStatus(`${position}枠目を下書きに保存中…`);
-      await persistSet(false);
+      if (!editingPublished) {
+        setAutoStatus(`${position}枠目を下書きに保存中…`);
+        await persistSet(false);
+      }
       finished++;
+    }
+    if (editingPublished) {
+      setAutoStatus(`${finished}枚をプレビューに追加しました。確認して「変更を保存」を押してください。`);
+      return;
     }
     setAutoStatus(`${finished}枚を下書きに保存しました。${stopAfterCurrent ? "空いている枠から再開できます。" : "生成画像を確認してください。"}`);
   } catch (error) {
-    setAutoStatus(`今回保存した画像は${finished}枚です。処理を停止しました。\n${showSupabaseError(error)}${items.some(item => item.file) ? "\n画面に残っている画像は「下書きを保存」で再保存できます。" : ""}`);
+    if (editingPublished) {
+      setAutoStatus(`画像の生成を停止しました。${finished}枚はプレビューにあります。\n${showSupabaseError(error)}`);
+    } else setAutoStatus(`今回保存した画像は${finished}枚です。処理を停止しました。\n${showSupabaseError(error)}${items.some(item => item.file) ? "\n画面に残っている画像は「下書きを保存」で再保存できます。" : ""}`);
   } finally {
     busy = autoRunning = false;
     get("autoStop").hidden = true;

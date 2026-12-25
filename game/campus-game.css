@@ -76,10 +76,10 @@ h1 > span:first-child { color: var(--accent); font-size: .67em; line-height: 1.0
   outline: 1px solid var(--edge);
 }
 .camera-frame video, #demo-camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
-.camera-top { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
-.thumb { width: 116px; background: #152420; font-size: .72rem; aspect-ratio: auto; }
-.thumb img { position: static; height: auto; aspect-ratio: var(--photo-aspect); }
-.thumb span { display: block; padding: 5px 0; }
+.camera-top { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 10px; }
+.camera-clue-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.thumb { width: min(106px, calc(88px * var(--photo-aspect))); }
+#back-to-clue { padding: 7px 10px; font-size: .78rem; }
 .reticle { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); border: 1px solid #edf4e8a0; width: 58%; height: 30%; border-radius: 8px; pointer-events: none; }
 .camera-bottom { display: grid; justify-items: center; gap: 8px; padding: 0 8px 2px; text-align: center; font-size: .81rem; }
 .camera-bottom p:empty { display: none; }

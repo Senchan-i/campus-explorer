@@ -73,6 +73,7 @@
       <option value="heart">ハート付き</option>
       <option value="unmarked">マークなし</option>
     </select>
+    <button id="importMarks" type="button" hidden>このブラウザーのお気に入りを共有</button>
     <button id="startSelection" type="button" disabled>まとめて選択</button>
   </div>
   <div id="bulkTools" class="actions bulk-tools" hidden>
@@ -117,6 +118,22 @@
   </form>
 </dialog>
 
+<dialog id="deleteLogin" aria-labelledby="deleteLoginTitle">
+  <form id="deleteLoginForm">
+    <h2 id="deleteLoginTitle">画像削除のログイン</h2>
+    <p>削除を許可された担当者のメールアドレスとパスワードを入力してください。</p>
+    <label for="deleteEmail">メールアドレス</label>
+    <input id="deleteEmail" type="email" autocomplete="username" required>
+    <label for="deletePassword">パスワード</label>
+    <input id="deletePassword" type="password" autocomplete="current-password" required>
+    <div class="actions">
+      <button id="deleteLoginSubmit" type="submit" class="primary">ログイン</button>
+      <button id="deleteLoginClose" type="button">閉じる</button>
+    </div>
+    <p id="deleteLoginStatus" class="notice" role="status"></p>
+  </form>
+</dialog>
+
 <script src="copy-original.js"></script>
 <script>
 "use strict";
@@ -124,6 +141,9 @@
 const SUPABASE_URL = "https://feakwjvyedqhalvzldiy.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_8XvING1KLsUjD49e3oj00A_6sYvoRV4";
 const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const deleteClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { storageKey: "campus-photo-delete", persistSession: false, detectSessionInUrl: false }
+});
 const bucketName = "problem-images";
 const get = id => document.getElementById(id);
 const gallery = get("gallery");
@@ -137,7 +157,9 @@ let selectionMode = false;
 const cards = new Map();
 const picked = new Set();
 const markKey = `campus-photo-marks-v1:${SUPABASE_URL}`;
-let marks = readMarks();
+const marks = new Map();
+const legacyMarks = readMarks();
+let marksReady = false;
 
 function readMarks() {
   try {
@@ -149,13 +171,14 @@ function readMarks() {
   }
 }
 
-function writeMarks(next) {
+function clearImportedMark(id) {
+  legacyMarks.delete(id);
   try {
-    localStorage.setItem(markKey, JSON.stringify([...next]));
-    marks = next;
-    return true;
+    const remaining = readMarks();
+    remaining.delete(id);
+    localStorage.setItem(markKey, JSON.stringify([...remaining]));
   } catch {
-    return false;
+    // The database update already succeeded. Importing again only adds marks.
   }
 }
 
@@ -184,14 +207,17 @@ async function loadProblems() {
       problems.push(...data);
       if (data.length < pageSize) break;
     }
+    marksReady = !problems.length || problems.every(problem =>
+      typeof problem.favorite_star === "boolean" && typeof problem.favorite_heart === "boolean");
     for (const problem of problems) {
+      if (marksReady) updateMarksFromRow(String(problem.id), problem);
       const card = createTile(problem);
       cards.set(String(problem.id), card);
       gallery.append(card.wrapper);
     }
     applyFilter();
-    get("markFilter").disabled = false;
     refreshSelection();
+    if (!marksReady) status.textContent = "共有のお気に入りを使うには、Supabaseで setup-shared-photo-and-set-editing.sql を実行してください。";
   } catch {
     status.textContent = "画像一覧を読み込めませんでした。通信とSupabaseの設定を確認してください。";
   }
@@ -221,7 +247,9 @@ function refreshSelection() {
   get("bulkTools").hidden = !selectionMode;
   get("startSelection").hidden = selectionMode;
   get("startSelection").disabled = busy || ![...cards.values()].some(card => !card.wrapper.hidden);
-  get("markFilter").disabled = busy || selectionMode;
+  get("markFilter").disabled = busy || selectionMode || !marksReady;
+  get("importMarks").hidden = !marksReady || ![...legacyMarks.keys()].some(id => cards.has(id));
+  get("importMarks").disabled = busy || selectionMode;
   get("deleteSelected").disabled = busy || picked.size === 0;
   get("clearSelection").disabled = busy || picked.size === 0;
   get("selectVisible").disabled = busy;
@@ -330,31 +358,75 @@ function updateMarkButtons() {
   ]) {
     const button = get(id);
     const marked = Boolean(value & bit);
+    button.disabled = busy || !marksReady;
     button.setAttribute("aria-pressed", String(marked));
     button.textContent = marked ? on : off;
   }
 }
 
-function toggleMark(bit) {
-  if (busy || !selected) return;
-  const id = String(selected.problem.id);
-  const next = readMarks();
-  const value = (next.get(id) ?? 0) ^ bit;
-  if (value) next.set(id, value);
-  else next.delete(id);
-  if (!writeMarks(next)) {
-    detailStatus.textContent = "お気に入りを保存できませんでした。ブラウザーの保存設定を確認してください。";
-    return;
-  }
-  updateMarkButtons();
-  applyFilter();
-  refreshSelection();
-  detailStatus.textContent = value & bit ? "お気に入りに登録しました。" : "お気に入りを解除しました。";
+function updateMarksFromRow(id, row) {
+  const value = (row.favorite_star ? 1 : 0) | (row.favorite_heart ? 2 : 0);
+  if (value) marks.set(id, value);
+  else marks.delete(id);
+  return value;
 }
+
+async function saveSharedMarks(problem, changes) {
+  const { data, error } = await supabaseClient.from("problems").update(changes)
+    .eq("id", problem.id).select("favorite_star, favorite_heart").maybeSingle();
+  if (error || !data) throw error || new Error("Shared mark update not confirmed");
+  return updateMarksFromRow(String(problem.id), data);
+}
+
+async function toggleMark(bit) {
+  if (busy || !selected || !marksReady) return;
+  const { problem } = selected;
+  const field = bit === 1 ? "favorite_star" : "favorite_heart";
+  const enabled = !((marks.get(String(problem.id)) ?? 0) & bit);
+  setBusy(true);
+  try {
+    const value = await saveSharedMarks(problem, { [field]: enabled });
+    applyFilter();
+    detailStatus.textContent = value & bit ? "共有のお気に入りに登録しました。" : "共有のお気に入りを解除しました。";
+  } catch {
+    detailStatus.textContent = "お気に入りを共有できませんでした。通信とSupabaseの更新権限を確認してください。";
+  } finally {
+    setBusy(false);
+    updateMarkButtons();
+  }
+}
+
+get("importMarks").addEventListener("click", async () => {
+  if (busy || selectionMode || !marksReady) return;
+  const entries = [...legacyMarks].filter(([id]) => cards.has(id));
+  setBusy(true);
+  let failed = 0;
+  try {
+    for (const [id, value] of entries) {
+      const changes = {};
+      if (value & 1) changes.favorite_star = true;
+      if (value & 2) changes.favorite_heart = true;
+      try {
+        await saveSharedMarks(cards.get(id).problem, changes);
+        clearImportedMark(id);
+      } catch {
+        failed++;
+      }
+    }
+    applyFilter();
+    status.textContent = failed
+      ? "一部のお気に入りを共有できませんでした。通信とSupabaseの更新権限を確認してください。"
+      : "このブラウザーのお気に入りを共有しました。";
+  } finally {
+    setBusy(false);
+    if (get("importMarks").hidden) get("markFilter").focus();
+  }
+});
 
 function setBusy(value) {
   busy = value;
-  for (const id of ["closeDetail", "savePhoto", "deletePhoto", "toggleStar", "toggleHeart"]) get(id).disabled = value;
+  for (const id of ["closeDetail", "savePhoto", "deletePhoto"]) get(id).disabled = value;
+  for (const id of ["toggleStar", "toggleHeart"]) get(id).disabled = value || !marksReady;
   for (const id of ["placeName", "description"]) get(id).readOnly = value;
   refreshSelection();
 }
@@ -381,19 +453,8 @@ get("photoForm").addEventListener("submit", async event => {
   }
 });
 
-function storedPhotoPath(problem) {
-  const url = photoURL(problem);
-  const expectedName = `${problem.photo_id}.jpg`;
-  if (!url || typeof problem.photo_id !== "string" ||
-      !/^[A-Za-z0-9_-]+\.jpg$/.test(expectedName)) return "";
-  const original = new URL(url);
-  return original.origin === SUPABASE_URL &&
-    original.pathname === `/storage/v1/object/public/${bucketName}/${expectedName}`
-    ? expectedName : "";
-}
-
 async function removeStoredPhoto(path) {
-  const { data, error } = await supabaseClient.storage.from(bucketName).remove([path]);
+  const { data, error } = await deleteClient.storage.from(bucketName).remove([path]);
   if (error || !data?.length) throw error || new Error("削除を確認できませんでした。");
 }
 
@@ -423,24 +484,22 @@ function showCleanupRetry(path) {
 async function deleteProblem(problem) {
   const id = String(problem.id);
   try {
-    const { data: sets, error: checkError } = await supabaseClient.from("question_sets")
-      .select("id").eq("problem_id", id).limit(1);
-    if (checkError) throw checkError;
-    if (sets.length) return "used";
-
-    const { data, error } = await supabaseClient.from("problems").delete()
-      .eq("id", problem.id).select("id, photo_id, image_url").maybeSingle();
-    if (error) throw error;
-    if (!data) return "failed";
+    const { data, error } = await deleteClient.rpc("delete_campus_photo", { p_problem_id: id });
+    if (error) {
+      if (["PGRST202", "42883"].includes(error.code)) return "setup";
+      if (["42501", "PGRST301", "PGRST303"].includes(error.code)) return "forbidden";
+      throw error;
+    }
+    if (data.result === "used" || data.result === "forbidden") return data.result;
+    if (data.result !== "deleted" && data.result !== "missing") return "failed";
 
     const card = cards.get(id);
     card.wrapper.remove();
     cards.delete(id);
     picked.delete(id);
-    const next = readMarks();
-    if (next.delete(id)) writeMarks(next);
+    clearImportedMark(id);
     marks.delete(id);
-    const path = storedPhotoPath(data);
+    const path = data.path;
     if (path) {
       try {
         await removeStoredPhoto(path);
@@ -456,18 +515,67 @@ async function deleteProblem(problem) {
 }
 
 const usedMessage = "セットで使用中の元写真です。セット一覧で確認してください。";
-const failedMessage = "削除を確認できませんでした。通信とSupabaseの削除権限を確認してください。";
+const deletionMessages = {
+  used: usedMessage,
+  failed: "削除を確認できませんでした。通信を確認して再試行してください。",
+  forbidden: "このアカウントに画像の削除権限がありません。担当者の登録を確認してください。",
+  setup: "画像削除の設定が見つかりません。SupabaseのSQL Editorで setup-photo-delete.sql を実行してください。"
+};
+const loginDialog = get("deleteLogin");
+
+async function checkDeleteLogin() {
+  try {
+    const { data, error } = await deleteClient.auth.getSession();
+    if (error) throw error;
+    if (data.session) return true;
+    get("deleteLoginStatus").textContent = "";
+    if (!loginDialog.open) loginDialog.showModal();
+  } catch {
+    (detail.open ? detailStatus : status).textContent = "削除用のログイン状態を確認できませんでした。";
+  }
+  return false;
+}
+
+get("deleteLoginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = get("deleteLoginSubmit");
+  if (submit.disabled) return;
+  submit.disabled = true;
+  const password = get("deletePassword");
+  const message = get("deleteLoginStatus");
+  message.textContent = "ログイン中…";
+  try {
+    const { error } = await deleteClient.auth.signInWithPassword({
+      email: get("deleteEmail").value.trim(), password: password.value
+    });
+    if (error) throw error;
+    message.textContent = "";
+    loginDialog.close();
+    (detail.open ? detailStatus : status).textContent = "ログインしました。削除ボタンをもう一度押してください。";
+  } catch {
+    message.textContent = "ログインできませんでした。メールアドレス、パスワード、利用者登録を確認してください。";
+  } finally {
+    submit.disabled = false;
+    password.value = "";
+  }
+});
+get("deleteLoginClose").addEventListener("click", () => loginDialog.close());
+loginDialog.addEventListener("cancel", event => {
+  if (get("deleteLoginSubmit").disabled) event.preventDefault();
+});
+loginDialog.addEventListener("close", () => { get("deletePassword").value = ""; });
 
 get("deletePhoto").addEventListener("click", async () => {
   if (busy || !selected) return;
   const { problem } = selected;
-  if (!window.confirm(`「${photoName(problem)}」の画像を削除しますか？`)) return;
   setBusy(true);
-  detailStatus.textContent = "セットでの使用状況を確認して削除しています…";
   try {
+    if (!await checkDeleteLogin()) return;
+    if (!window.confirm(`「${photoName(problem)}」の画像を削除しますか？`)) return;
+    detailStatus.textContent = "セットでの使用状況を確認して削除しています…";
     const result = await deleteProblem(problem);
-    if (result === "used" || result === "failed") {
-      detailStatus.textContent = result === "used" ? usedMessage : failedMessage;
+    if (deletionMessages[result]) {
+      detailStatus.textContent = deletionMessages[result];
       return;
     }
     detail.close();
@@ -507,13 +615,19 @@ get("endSelection").addEventListener("click", () => {
 get("deleteSelected").addEventListener("click", async () => {
   if (busy || !picked.size) return;
   const ids = [...picked];
-  if (!window.confirm(`選択した${ids.length}件の画像を削除しますか？`)) return;
   setBusy(true);
   const counts = { deleted: 0, storagePending: 0, used: 0, failed: 0 };
+  let blocked = "";
   try {
+    if (!await checkDeleteLogin()) return;
+    if (!window.confirm(`選択した${ids.length}件の画像を削除しますか？`)) return;
     for (const [index, id] of ids.entries()) {
       status.textContent = `削除処理中（${index + 1}/${ids.length}件）…`;
       const result = await deleteProblem(cards.get(id).problem);
+      if (result === "forbidden" || result === "setup") {
+        blocked = deletionMessages[result];
+        break;
+      }
       counts[result]++;
     }
     applyFilter();
@@ -522,10 +636,11 @@ get("deleteSelected").addEventListener("click", async () => {
     if (counts.storagePending) messages.push(`${counts.storagePending}件は画像の登録を削除しました。ファイルは下のボタンから再試行できます。`);
     if (counts.used) messages.push(`セットで使用中の${counts.used}件は残しました。`);
     if (counts.failed) messages.push(`${counts.failed}件は削除を確認できませんでした。`);
+    if (blocked) messages.push(blocked);
     status.textContent = messages.join(" ");
   } finally {
     setBusy(false);
-    (selectionMode ? get("endSelection") : get("markFilter")).focus();
+    if (!loginDialog.open) (selectionMode ? get("endSelection") : get("markFilter")).focus();
   }
 });
 
