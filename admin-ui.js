@@ -383,6 +383,8 @@
   "デモ画像を読み込めませんでした。": "Could not load the demo image.",
   "左右の向きの補正目安": "Horizontal angle correction",
   "上下角度の補正目安": "Vertical angle correction",
+  "左右の傾きの補正目安": "Camera roll correction",
+  "採点対象外（角度データ不足）": "Not scored (incomplete orientation data)",
   "場所名未登録": "Location not registered",
   "紹介文は未登録です。": "No description registered.",
   "出題セットを読み込み中…": "Loading question set…",
@@ -484,6 +486,8 @@
       [/^画像 (\d+)\s*\/\s*(\d+)$/, (_, a,b) => "Image " + a + " / " + b],
       [/^ヒントが(\d+)枚増えました（−(\d+)点）。$/, (_, n,p) => n + " hint(s) unlocked (−" + p + (p === "1" ? " pt)." : " pts).")],
       [/^次のヒントまで (\d+)秒$/, (_, n) => "Next hint in " + n + "s"],
+      [/^(時計回り|反時計回り)へ (.+)°$/, (_, direction, degrees) =>
+        (direction === "時計回り" ? "Clockwise " : "Counterclockwise ") + degrees + "°"],
       [/^([右左上下])へ (.+)°$/, (_, dir, degrees) => ({右:"Right",左:"Left",上:"Up",下:"Down"}[dir]) + " " + degrees + "°"],
       [/^(\d+)回（−(\d+)点）$/, (_, n,p) => n + " time(s) (−" + p + (p === "1" ? " pt)" : " pts)")],
       [/^撮影 (.+) \/ 元写真 (.+)$/, (_, a,b) => "Your photo " + a + " / Original " + b],

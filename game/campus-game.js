@@ -105,7 +105,7 @@ async function getQuestion() {
   for (const set of candidates) {
     const [problems, items] = await Promise.all([
       selectRows("problems", {
-        select: "image_url,latitude,longitude,gps_accuracy,alpha,beta,place_name,description",
+        select: "image_url,latitude,longitude,gps_accuracy,alpha,beta,gamma,place_name,description",
         id: `eq.${set.problem_id}`, limit: 1
       }),
       selectRows("set_images", {
@@ -133,7 +133,7 @@ function demoQuestion(dimensions) {
     problem: {
       place_name: "デモキャンパスの中庭",
       description: "操作確認用の架空の場所です。実際のプレイでは、ここに管理画面で入力した場所紹介が表示されます。",
-      latitude: 35, longitude: 137, gps_accuracy: 5, alpha: 20, beta: 86
+      latitude: 35, longitude: 137, gps_accuracy: 5, alpha: 20, beta: 90, gamma: 0
     },
     original: { src: DEMO_IMAGE, ...dimensions },
     images: DEMO_FILTERS.map((filter) => ({ src: DEMO_IMAGE, filter }))
@@ -276,9 +276,9 @@ function startLocation() {
 }
 
 function readAngles(event) {
-  if (!Number.isFinite(event.alpha) && !Number.isFinite(event.beta)) return;
-  // The existing capture screen saves the raw deviceorientation alpha and beta.
-  angles = { alpha: event.alpha, beta: event.beta, timestamp: Date.now() };
+  const { alpha, beta, gamma } = event;
+  if (![alpha, beta, gamma].some(Number.isFinite)) return;
+  angles = { alpha, beta, gamma, timestamp: Date.now() };
 }
 
 async function startOrientation(attempt) {
@@ -404,7 +404,7 @@ function takePhoto() {
   if (!remaining(now)) return tick();
   unlockHints(now);
   const location = round.demo ? { latitude: 35.00003, longitude: 137.00004, accuracy: 5 } : fresh(gps, 15000);
-  const orientation = round.demo ? { alpha: 26, beta: 91 } : fresh(angles, 2500);
+  const orientation = round.demo ? { alpha: 110, beta: 78, gamma: -90 } : fresh(angles, 2500);
   const picture = round.demo ? { src: DEMO_IMAGE, filter: "brightness(.91) saturate(.83)" } : snapshotVideo();
   if (!picture) {
     get("camera-status").textContent = "カメラの映像を取得中です。少し待ってから撮影してください。";
@@ -450,6 +450,48 @@ function angleBetween(reference, sample) {
   return { signed: difference, degrees: Math.abs(difference) };
 }
 
+function multiplyRotations([w1, x1, y1, z1], [w2, x2, y2, z2]) {
+  return [
+    w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+    w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+    w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+    w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2
+  ];
+}
+
+function deviceRotation(reading) {
+  const values = [reading?.alpha, reading?.beta, reading?.gamma].map(numberOrNull);
+  if (values.includes(null)) return null;
+  const [a, b, g] = values.map(value => value * Math.PI / 360);
+  // DeviceOrientation applies intrinsic Z, X, Y rotations in that order.
+  return multiplyRotations(
+    multiplyRotations([Math.cos(a), 0, 0, Math.sin(a)], [Math.cos(b), Math.sin(b), 0, 0]),
+    [Math.cos(g), 0, Math.sin(g), 0]
+  );
+}
+
+function orientationDifferences(reference, answer) {
+  const originalRotation = deviceRotation(reference);
+  const answerRotation = deviceRotation(answer);
+  if (!originalRotation || !answerRotation) {
+    return {
+      yaw: angleBetween(reference.alpha, answer?.alpha),
+      pitch: angleBetween(reference.beta, answer?.beta),
+      roll: null
+    };
+  }
+
+  const [w, x, y, z] = originalRotation;
+  const [relativeW, relativeX, relativeY, relativeZ] =
+    multiplyRotations([w, -x, -y, -z], answerRotation);
+  // Resolve the shortest relative rotation along the original camera's axes.
+  const length = Math.hypot(relativeX, relativeY, relativeZ);
+  const angle = 2 * Math.atan2(length, Math.abs(relativeW)) * 180 / Math.PI;
+  const scale = length > 1e-12 ? (relativeW < 0 ? -angle : angle) / length : 0;
+  const component = value => ({ signed: value * scale, degrees: Math.abs(value * scale) });
+  return { yaw: component(relativeY), pitch: component(relativeX), roll: component(relativeZ) };
+}
+
 function angleLabel(angle, positive, negative) {
   if (!angle) return "計測不可";
   const degrees = Math.round(angle.degrees);
@@ -484,13 +526,12 @@ function finish() {
   const originalAccuracy = gpsAccuracy(problem.gps_accuracy);
   const allowance = (accuracy ?? 0) + (originalAccuracy ?? 0);
   const scoredDistance = distance === null ? null : Math.max(0, distance - allowance);
-  const yaw = angleBetween(problem.alpha, capture?.orientation?.alpha);
-  const pitch = angleBetween(problem.beta, capture?.orientation?.beta);
+  const { yaw, pitch, roll } = orientationDifferences(problem, capture?.orientation);
   const left = capture ? remaining(capture.at) : 0;
   const hints = capture?.hints ?? round.available - 1;
   const points = capture ? Math.max(0, Math.round(
-    decay(scoredDistance, 60, 60) + decay(yaw?.degrees ?? null, 90, 15)
-    + decay(pitch?.degrees ?? null, 45, 10) + left / ROUND_SECONDS * 15 - hints * HINT_COST
+    decay(scoredDistance, 60, 60) + decay(yaw?.degrees ?? null, 90, roll === null ? 15 : 10)
+    + decay(pitch?.degrees ?? null, 45, 10) + decay(roll?.degrees ?? null, 45, 5) + left / ROUND_SECONDS * 15 - hints * HINT_COST
   )) : 0;
 
   get("points").textContent = points;
@@ -503,6 +544,9 @@ function finish() {
   addMetric("GPS誤差を考慮したずれ（採点用）", scoredDistance === null ? "計測不可" : `${scoredDistance.toFixed(1)} m`);
   addMetric("左右の向きの補正目安", angleLabel(yaw, "右", "左"));
   addMetric("上下角度の補正目安", angleLabel(pitch, "下", "上"));
+  addMetric("左右の傾きの補正目安", capture && roll === null
+    ? "採点対象外（角度データ不足）"
+    : angleLabel(roll, "時計回り", "反時計回り"));
   if (accuracy !== null || originalAccuracy !== null) {
     addMetric("GPS精度", `撮影 ${accuracy === null ? "—" : "±" + Math.round(accuracy) + "m"} / 元写真 ${originalAccuracy === null ? "—" : "±" + Math.round(originalAccuracy) + "m"}`);
   }
